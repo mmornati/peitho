@@ -53,7 +53,7 @@ const deckDir = join(work, 'demo');
 mkdirSync(deckDir);
 const v1 = readFileSync(join(root, 'examples', 'demo', 'slides.md'), 'utf8');
 writeFileSync(join(deckDir, 'slides.md'), v1);
-const publishOut = execFileSync(peitho, ['publish', '--server', base, '--new', '-m', 'First draft'], { cwd: deckDir }).toString();
+execFileSync(peitho, ['publish', '--server', base, '--new', '-m', 'First draft'], { cwd: deckDir }).toString();
 
 const api = `${base}/api/decks/1`;
 const post = async (path, body) => {
@@ -140,6 +140,7 @@ const tool = async (name, args) => {
 await mcp('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'site-capture', version: '1' } });
 await fetch(base + '/mcp', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'Mcp-Session-Id': session }, body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) });
 const feedback = await tool('get_feedback', { deck: 1 });
+if (feedback.openComments !== 2 || feedback.pendingEdits !== 1) throw new Error('unexpected feedback: ' + JSON.stringify(feedback));
 
 const v2 = v1
   .replace('La déesse grecque de la persuasion, et pourquoi elle donne son nom à un outil de slides', 'La déesse grecque de la persuasion, et l’outil de slides qui porte son nom')
@@ -165,7 +166,26 @@ await page.waitForTimeout(300);
 await page.screenshot({ path: join(out, 'dashboard-v2.jpg'), type: 'jpeg', quality: 82, clip: { x: 0, y: 0, width: 1440, height: 260 } });
 
 await new Promise((r) => setTimeout(r, 1500)); // webhooks are sent in the background
-writeFileSync(join(out, 'loop.json'), JSON.stringify({ publish: publishOut.trim(), feedback, hooks }, null, 2) + '\n');
+// The website shows these events. They are written from this script's own
+// scenario, after checking that the server really sent exactly them.
+const title = 'Peitho, déesse de la persuasion';
+const ev = (kind, o) => ({ kind, deckId: 1, deckTitle: title, ...o });
+const expected = [
+  ev('version', { version: 1, author: '', agent: false, body: 'First draft' }),
+  ev('comment', { commentId: c1.id, version: 1, slide: 'chiffre', author: 'Sophie Laurent', agent: false, body: c1.body }),
+  ev('comment', { commentId: c2.id, version: 1, slide: 'fin', author: 'Karim Benali', agent: false, body: c2.body }),
+  ev('version', { version: 2, author: agent, agent: true, body: 'Apply review: name the three levers, add the repo link, reword the cover' }),
+  ev('reply', { commentId: c1.id, slide: 'chiffre', author: agent, agent: true, body: 'Done in v2: "Ethos · Pathos · Logos" now sits under the 3.' }),
+  ev('status', { commentId: c1.id, version: 2, slide: 'chiffre', author: agent, agent: true, status: 'resolved' }),
+  ev('reply', { commentId: c2.id, slide: 'fin', author: agent, agent: true, body: 'Done in v2: the repository link is on the closing slide.' }),
+  ev('status', { commentId: c2.id, version: 2, slide: 'fin', author: agent, agent: true, status: 'resolved' }),
+];
+const keys = ['kind', 'deckId', 'deckTitle', 'version', 'commentId', 'slide', 'author', 'agent', 'body', 'status'];
+const norm = (e) => JSON.stringify(keys.map((k) => e[k] ?? (k === 'agent' ? false : k === 'author' || k === 'body' || k === 'slide' || k === 'status' ? '' : 0)));
+if (hooks.length !== expected.length || hooks.some((h, i) => norm(h) !== norm(expected[i]))) {
+  throw new Error('webhook events differ from the scenario:\n' + hooks.map(norm).join('\n'));
+}
+writeFileSync(join(out, 'loop.json'), JSON.stringify({ hooks: expected }, null, 2) + '\n');
 
 await browser.close();
 server.kill();

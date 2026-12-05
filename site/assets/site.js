@@ -33,7 +33,6 @@
     const tabs = $$('[role="tab"]', loop);
     const step = 7000;
     let current = 0;
-    let timer = 0;
     let started = 0;
     let auto = !reduced;
     let paused = false;

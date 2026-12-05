@@ -1,0 +1,7 @@
+/dist/
+/peitho
+/peitho.exe
+coverage.out
+dist/
+theme-preview/
+.DS_Store

@@ -92,6 +92,16 @@ The owner shares a deck from the review panel (**Share**): add people by email w
 
 Comments, replies and versions carry the name of the signed-in person: the name typed in the widget is only used without sign-in.
 
+What someone without the right role gets, in the browser, the API and MCP alike:
+
+- not signed in: the sign-in page (pages), `401` (API, `/mcp`);
+- signed in, but the deck is not shared with them: `404`, exactly as for a deck that does not exist, so deck ids tell nothing (like GitHub's private repositories); the deck is not in their dashboard nor in `list_decks`;
+- shared with a role that is too low (a viewer who comments, a commenter who publishes...): `403`, or an MCP tool error naming the role needed. Nothing is changed.
+
+Removing someone from `--allowed-domains` or `--allowed-emails` (or from the deck's sharing) takes effect on their next request: their browser session, CLI token and MCP tokens stop working, and a live review stream they had open ends within 20 seconds.
+
+A deck runs its own JavaScript in reviewers' browsers, with their rights on the server: give the editor role (and *everyone signed in* as editor) only to people you trust.
+
 ## 4. CLI
 
 ```sh
@@ -99,7 +109,7 @@ peitho login --server https://slides.example.com
 peitho publish slides.md
 ```
 
-`peitho login` opens the browser, you approve, and the CLI receives a token on a loopback port (valid 90 days). Tokens are stored in `~/.config/peitho/credentials.json` (macOS: `~/Library/Application Support/peitho/`), one per server. In CI, set `PEITHO_TOKEN` instead. `peitho logout` forgets the local token.
+`peitho login` opens the browser, you approve, and the CLI receives a token on a loopback port (valid 90 days). Tokens are stored in `~/.config/peitho/credentials.json` (macOS: `~/Library/Application Support/peitho/`), one per server. In CI, set `PEITHO_TOKEN` instead. `peitho logout` revokes the token on the server and forgets it locally.
 
 ## 5. MCP clients
 
@@ -109,7 +119,7 @@ claude mcp add --transport http peitho https://slides.example.com/mcp
 
 In Claude Code, run `/mcp`, choose *peitho* and *Authenticate*: your browser opens, you sign in with the SSO and approve. VS Code does the same when it first connects. The agent then acts as you: it sees the decks you can see, and the replies it posts are tagged *agent* and name you.
 
-Under the hood, `/mcp` answers `401` with a link to its [protected resource metadata](https://www.rfc-editor.org/rfc/rfc9728); Peitho publishes [authorization server metadata](https://www.rfc-editor.org/rfc/rfc8414), accepts [dynamic client registration](https://www.rfc-editor.org/rfc/rfc7591) of public clients, and issues access tokens (1 hour) and rotating refresh tokens (30 days) with the authorization code flow and PKCE. A client that cannot do OAuth can send a CLI token as `Authorization: Bearer <token>`.
+Under the hood, `/mcp` answers `401` with a link to its [protected resource metadata](https://www.rfc-editor.org/rfc/rfc9728); Peitho publishes [authorization server metadata](https://www.rfc-editor.org/rfc/rfc8414), accepts [dynamic client registration](https://www.rfc-editor.org/rfc/rfc7591) of public clients, and issues access tokens (1 hour) and rotating refresh tokens (30 days) with the authorization code flow and PKCE. Tokens can be revoked at `/oauth/revoke` ([RFC 7009](https://www.rfc-editor.org/rfc/rfc7009)): revoking an access or refresh token ends the whole sign-in of that client. A client that cannot do OAuth can send a CLI token as `Authorization: Bearer <token>`.
 
 ## Storage
 

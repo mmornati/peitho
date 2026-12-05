@@ -569,14 +569,21 @@ func (s *Server) deckFor(w http.ResponseWriter, r *http.Request, minRole access.
 	if !ok {
 		return nil, nil, false
 	}
+	// A deck the user cannot see and a deck that does not exist get the
+	// same answer, so that ids do not tell which decks exist.
+	hidden := func() { writeError(w, http.StatusNotFound, fmt.Sprintf("deck %d: %v", id, store.ErrNotFound)) }
 	d, err := s.svc.Store.Deck(id)
+	if errors.Is(err, store.ErrNotFound) {
+		hidden()
+		return nil, nil, false
+	}
 	if err != nil {
 		s.fail(w, err)
 		return nil, nil, false
 	}
 	switch role := access.RoleOf(u, d); {
 	case role == access.None:
-		writeError(w, http.StatusNotFound, fmt.Sprintf("deck %d: %v", id, store.ErrNotFound))
+		hidden()
 		return nil, nil, false
 	case role < minRole:
 		writeError(w, http.StatusForbidden, fmt.Sprintf("you are %s on deck %d; this needs %s", role, id, minRole))

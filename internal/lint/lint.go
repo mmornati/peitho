@@ -4,7 +4,6 @@ package lint
 
 import (
 	"fmt"
-	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -109,7 +108,7 @@ func CheckIn(d *deck.Deck, baseDir, root string) []Issue {
 					add(s, "missing-image", Error, fmt.Sprintf("image %s: %v", r, err))
 					continue
 				}
-				if _, err := os.Stat(p); err != nil {
+				if _, err := safepath.Stat(root, p); err != nil {
 					add(s, "missing-image", Error, fmt.Sprintf("image %s not found", r))
 				}
 			}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -42,19 +43,21 @@ func Build(files map[string][]byte, entry string) (*Result, error) {
 		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
 	for name, data := range files {
 		clean, err := store.CleanPath(name)
 		if err != nil {
 			return nil, err
 		}
-		p := filepath.Clean(filepath.Join(dir, filepath.FromSlash(clean)))
-		if !strings.HasPrefix(p, dir+string(os.PathSeparator)) {
-			return nil, fmt.Errorf("unsafe path %q", name)
-		}
-		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+		// Writes go through an os.Root, so no entry can land outside dir.
+		if err := root.MkdirAll(path.Dir(clean), 0o750); err != nil {
 			return nil, err
 		}
-		if err := os.WriteFile(p, data, 0o600); err != nil {
+		if err := root.WriteFile(clean, data, 0o600); err != nil {
 			return nil, err
 		}
 	}

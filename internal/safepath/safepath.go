@@ -6,6 +6,8 @@ package safepath
 
 import (
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -44,4 +46,63 @@ func Resolve(root, baseDir, ref string) (string, error) {
 		return "", fmt.Errorf("%s: paths outside the deck folder are not allowed here", ref)
 	}
 	return absP, nil
+}
+
+// open returns root opened as an os.Root and p relative to it. Reads through
+// an os.Root cannot escape it, even through symbolic links.
+func open(root, p string) (*os.Root, string, error) {
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return nil, "", err
+	}
+	rel, err := filepath.Rel(absRoot, p)
+	if err != nil {
+		return nil, "", err
+	}
+	r, err := os.OpenRoot(absRoot)
+	if err != nil {
+		return nil, "", err
+	}
+	return r, rel, nil
+}
+
+// ReadFile reads p, a path returned by Resolve with the same root.
+func ReadFile(root, p string) ([]byte, error) {
+	if root == "" {
+		return os.ReadFile(p) //nolint:gosec // local CLI: reading the author's own files is the point
+	}
+	r, rel, err := open(root, p)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = r.Close() }()
+	return r.ReadFile(rel)
+}
+
+// Stat stats p, a path returned by Resolve with the same root.
+func Stat(root, p string) (fs.FileInfo, error) {
+	if root == "" {
+		return os.Stat(p)
+	}
+	r, rel, err := open(root, p)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = r.Close() }()
+	return r.Stat(rel)
+}
+
+// DirFS returns the folder p, a path returned by Resolve with the same root.
+func DirFS(root, p string) (fs.FS, error) {
+	if root == "" {
+		return os.DirFS(p), nil
+	}
+	r, rel, err := open(root, p)
+	if err != nil {
+		return nil, err
+	}
+	if rel == "." {
+		return r.FS(), nil
+	}
+	return fs.Sub(r.FS(), filepath.ToSlash(rel))
 }

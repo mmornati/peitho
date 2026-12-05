@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"html/template"
 	"mime"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -320,7 +319,7 @@ func (b *builder) inline(ref, slide string) (string, error) {
 	if err != nil {
 		return ref, fmt.Errorf("cannot inline %s: %w", ref, err)
 	}
-	data, err := os.ReadFile(p) //nolint:gosec // reading the deck author's own assets is the point
+	data, err := safepath.ReadFile(b.opts.Root, p)
 	if err != nil {
 		return ref, fmt.Errorf("cannot inline %s: %w", ref, err)
 	}

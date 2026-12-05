@@ -19,7 +19,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -171,8 +170,12 @@ func locate(ref, baseDir, root string) (fs.FS, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	if st, err := os.Stat(dir); err == nil && st.IsDir() {
-		return os.DirFS(dir), dir, nil
+	if st, err := safepath.Stat(root, dir); err == nil && st.IsDir() {
+		fsys, err := safepath.DirFS(root, dir)
+		if err != nil {
+			return nil, "", err
+		}
+		return fsys, dir, nil
 	}
 	names := []string{}
 	if infos, err := fs.ReadDir(builtinFS, "builtin"); err == nil {

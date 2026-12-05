@@ -1,0 +1,4 @@
+name: nyx
+description: Dark and technical, for conference talks and demos. Monospace accents and careful code highlighting.
+codeStyle: dracula
+dark: true

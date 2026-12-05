@@ -1,0 +1,101 @@
+# Peitho
+
+**Slides as code, made for coding agents.**
+
+[![CI](https://github.com/mmornati/peitho/actions/workflows/ci.yml/badge.svg)](https://github.com/mmornati/peitho/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/mmornati/peitho/actions/workflows/codeql.yml/badge.svg)](https://github.com/mmornati/peitho/actions/workflows/codeql.yml)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
+Peitho turns a Markdown file into a **single, self-contained HTML presentation**: no server, no network, no dependencies. Every element of every slide gets a **stable id**, so that review comments can be anchored to it and a coding agent (Claude Code, GitHub Copilot, Codex...) can find and fix exactly what a reviewer pointed at.
+
+> Peitho is the Greek goddess of persuasion and eloquence, which is what a good deck is for.
+
+**Status:** early development. v0.1 (format, CLI, themes) is what this repository contains today; the review server and the MCP server come next, see the [roadmap](ROADMAP.md).
+
+## Quick start
+
+```sh
+go install github.com/mmornati/peitho/cmd/peitho@latest
+
+peitho new my-talk --theme agora     # starter deck showing every layout
+peitho build my-talk/slides.md       # -> my-talk/dist/index.html
+```
+
+Open `dist/index.html` in any browser. Use the arrow keys, **O** for the overview, **N** for speaker notes, **F** for fullscreen, **?** for help. Print it to get a PDF.
+
+## A deck
+
+```markdown
+---
+title: Quarterly review
+theme: nyx
+brand:
+  primary: "#0B5FFF"
+---
+
+<!-- layout: cover -->
+# Quarterly review
+
+Q4 2026
+
+---
+
+<!-- id: results -->
+## Results
+
+- Revenue up **12%**
+- Two new markets
+
+<!-- notes: Mention the churn numbers if asked. -->
+```
+
+Slides are separated by `---`. Layouts, slide ids and notes are HTML comments, so the file stays readable Markdown. The full format is in [docs/format.md](docs/format.md).
+
+## Themes (design systems)
+
+Changing the look of a deck is one line: `theme: agora`. The Markdown never contains styles.
+
+| Theme | For | Style |
+|---|---|---|
+| `agora` | business, clients | light, sober, one accent color |
+| `nyx` | tech talks, demos | dark, monospace titles, code highlighting |
+| `fresco` | keynotes, storytelling | warm, serif titles, big images |
+
+```sh
+peitho themes                           # list the themes
+peitho themes preview slides.md         # the same deck in every theme, side by side
+```
+
+Add your own touch with `brand:` overrides, or write a theme (design tokens + CSS) that `extends:` a built-in one. See [docs/themes.md](docs/themes.md).
+
+## Working with coding agents
+
+- `peitho new` writes an `AGENTS.md` next to the deck, so agents know the format.
+- [`skills/peitho/SKILL.md`](skills/peitho/SKILL.md) is a skill for Claude Code (and any agent that reads skills).
+- `peitho lint` reports what makes a deck hard to review or theme (hard-coded colors, missing images, dense slides), with `--json` output for agents.
+- `peitho inspect` prints the deck structure (slide ids, layouts) as JSON.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `peitho new <folder> [--theme NAME]` | create a starter deck |
+| `peitho build <deck.md> [-o FILE] [--theme NAME\|PATH] [--strict] [--no-lint]` | build the single-file HTML |
+| `peitho lint <deck.md> [--json]` | check the deck |
+| `peitho inspect <deck.md>` | deck structure as JSON |
+| `peitho themes [list]` / `peitho themes preview <deck.md> [-o DIR]` | list or compare themes |
+
+## Development
+
+```sh
+make test      # unit tests (race detector)
+make lint      # golangci-lint
+make e2e       # Playwright end-to-end tests on the built decks
+make golden    # refresh the golden HTML after an intended output change
+```
+
+CI runs lint, unit tests on Linux, macOS and Windows, a fuzzing pass on the parser, `govulncheck`, CodeQL, a GoReleaser snapshot build and the end-to-end tests in Chromium, Firefox and WebKit. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[Apache License 2.0](LICENSE).

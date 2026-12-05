@@ -1,9 +1,15 @@
 # Security policy
 
+## Supported versions
+
+Security fixes go to the latest 1.x release. Upgrade within 1.x is safe: see [Stability](https://mmornati.github.io/peitho/docs/#stability).
+
+## Reporting
+
 Please report vulnerabilities privately through [GitHub security advisories](https://github.com/mmornati/peitho/security/advisories/new), not in public issues.
 
 Note that a deck is trusted content: Markdown may contain raw HTML and scripts, as in any static site generator. Only build decks you trust.
 
 ## Review server
 
-Without `--oidc-issuer`, `peitho serve` has no authentication: anyone who can reach it can publish decks, so keep it on `127.0.0.1` (it refuses other addresses unless you pass `--insecure-no-auth`). With sign-in on (see [docs/auth.md](docs/auth.md)), only allowed accounts get in and each deck is visible to the people it is shared with. A published deck runs its own scripts in reviewers' browsers: give the editor role only to people you trust. When it builds a published deck, the server only reads files from that deck's upload: image and theme paths that leave it are refused. `/d/{id}/raw` is served in a CSP sandbox.
+Without `--oidc-issuer` or `--saml-metadata`, `peitho serve` has no authentication: anyone who can reach it can publish decks, so keep it on `127.0.0.1` (it refuses other addresses unless you pass `--insecure-no-auth`). With sign-in on (see [docs/auth.md](docs/auth.md)), only allowed accounts get in and each deck is visible to the people it is shared with. A published deck runs its own scripts in reviewers' browsers: give the editor role only to people you trust. When it builds a published deck, the server only reads files from that deck's upload: image and theme paths that leave it are refused. `/d/{id}/raw` is served in a CSP sandbox. Email digests are sent only over TLS (STARTTLS or SMTPS), except to an SMTP server on the loopback address; webhook payloads can be signed (HMAC) so receivers can check where they come from.

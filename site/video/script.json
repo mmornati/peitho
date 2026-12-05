@@ -20,8 +20,8 @@
     {
       "id": "write",
       "chapter": "Write",
-      "say": "Your agent writes the deck in Markdown. Pay-tho builds it into a single HTML file that works anywhere, even offline. Pick a theme, or bring your own brand.",
-      "caption": "Your agent writes the deck in Markdown. Peitho builds it into a single HTML file that works anywhere, even offline. Pick a theme, or bring your own brand."
+      "say": "Your agent writes the deck in Markdown, or brings its Slidev decks along. Pay-tho builds it into a single HTML file that works anywhere, even offline. Pick a theme, or bring your own brand.",
+      "caption": "Your agent writes the deck in Markdown, or brings its Slidev decks along. Peitho builds it into a single HTML file that works anywhere, even offline. Pick a theme, or bring your own brand."
     },
     {
       "id": "publish",
@@ -33,6 +33,10 @@
       "id": "review",
       "chapter": "Review",
       "say": "Reviewers open the deck in their browser and press C. They click any element to comment on it, or edit its text directly, just like in Google Slides. Every element has a stable id, so no feedback gets lost."
+    },
+    {
+      "id": "together",
+      "say": "Reviewing together? You see who else has the deck open and which slide they are on. Click a face to follow them, and new comments appear as soon as they're posted."
     },
     {
       "id": "ask",
@@ -50,17 +54,18 @@
     },
     {
       "id": "compare",
-      "say": "Want to know exactly what changed? Open the changes: both versions side by side, every edit outlined, a word diff, and the Markdown diff, each change linked to the comment it answers.",
+      "say": "Want to know exactly what changed? Open the changes: both versions side by side, every edit outlined, a word diff, and the Markdown diff, each change linked to the comment it answers. Changed the theme? Lay one version over the other, and every pixel that moved lights up.",
       "chapter": "Compare"
     },
     {
       "id": "notify",
-      "say": "And the team hears about it right away, in Slack or Google Chat, with a link to the changes."
+      "say": "And the team hears about it right away, in Slack or Google Chat, or in a short email digest, with a link to the changes."
     },
     {
       "id": "team",
       "chapter": "For teams",
-      "say": "Sign in with your company's single sign-on: Google Workspace, Entra ID or Okta. Each deck has owners, editors, commenters and viewers. Run it with Docker, on files or on Postgres."
+      "say": "Sign in with your company's single sign-on, over OpenID Connect or SAML: Google Workspace, Entra ID, Okta or A.D.F.S. Each deck has owners, editors, commenters and viewers. Run it with Docker, on files or on Postgres.",
+      "caption": "Sign in with your company's single sign-on, over OpenID Connect or SAML: Google Workspace, Entra ID, Okta or AD FS. Each deck has owners, editors, commenters and viewers. Run it with Docker, on files or on Postgres."
     },
     {
       "id": "outro",

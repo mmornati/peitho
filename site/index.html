@@ -82,7 +82,7 @@
 <section id="loop">
   <div class="wrap">
     <div class="eyebrow"><span class="num">III</span> Confirmatio</div>
-    <h2>One loop, <em>six steps</em>, played for real.</h2>
+    <h2>One loop, <em>seven steps</em>, played for real.</h2>
     <p class="lead">Every screen below comes from a real run: the demo deck, two reviewers, and an agent working through MCP. Click a step, or let it play.</p>
 
     <div class="loop" data-loop>
@@ -92,6 +92,7 @@
         <li><button role="tab" aria-selected="false" aria-controls="p-review" id="t-review"><b>Review</b><span>Comment or edit any element, in the browser.</span><span class="progress"><i></i></span></button></li>
         <li><button role="tab" aria-selected="false" aria-controls="p-ask" id="t-ask"><b>Ask</b><span>“Fix deck 1”, to Claude Code or Copilot.</span><span class="progress"><i></i></span></button></li>
         <li><button role="tab" aria-selected="false" aria-controls="p-live" id="t-live"><b>Republish</b><span>Version 2, threads answered and resolved.</span><span class="progress"><i></i></span></button></li>
+        <li><button role="tab" aria-selected="false" aria-controls="p-compare" id="t-compare"><b>Compare</b><span>See exactly what changed, and why.</span><span class="progress"><i></i></span></button></li>
         <li><button role="tab" aria-selected="false" aria-controls="p-notify" id="t-notify"><b>Notify</b><span>The team hears about it in their chat.</span><span class="progress"><i></i></span></button></li>
       </ol>
 
@@ -176,6 +177,14 @@ All three points are fixed in version 2 and every thread is answered.
             <img src="assets/shots/review-v2.jpg" loading="lazy" width="2880" height="1800" alt="Version 2 of the deck: the slide now shows 'Ethos · Pathos · Logos' and the comment thread shows the agent's reply, resolved in v2.">
           </div>
           <p class="caption">Same link, version 2 for everyone. Each thread says what changed and in which version it was resolved. Text edits are marked applied.</p>
+        </div>
+
+        <div class="panel" id="p-compare" role="tabpanel" aria-labelledby="t-compare" hidden>
+          <div class="frame">
+            <div class="bar"><i></i><i></i><i></i><span class="url">slides.example.com/d/1/diff?from=1&amp;to=2</span></div>
+            <img src="assets/shots/diff-slides.jpg" loading="lazy" width="2880" height="1280" alt="The changes view: version 1 and version 2 of the slide side by side, the added line 'Ethos · Pathos · Logos' outlined in blue, and Sophie's comment with the agent's reply in the side panel.">
+          </div>
+          <p class="caption">Press <b>Changes</b>: both versions side by side with every added or rewritten element outlined, a word diff, the Markdown diff, and the comment each change answers. Also <code>peitho diff</code> in the terminal and <code>get_diff</code> for agents.</p>
         </div>
 
         <div class="panel" id="p-notify" role="tabpanel" aria-labelledby="t-notify" hidden>

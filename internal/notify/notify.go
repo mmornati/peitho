@@ -33,18 +33,22 @@ const (
 
 // Event is something that happened on a deck.
 type Event struct {
-	Kind      string    `json:"kind"`
-	DeckID    int       `json:"deckId"`
-	DeckTitle string    `json:"deckTitle"`
-	URL       string    `json:"url"`
-	Version   int       `json:"version,omitempty"`
-	CommentID int       `json:"commentId,omitempty"`
-	Slide     string    `json:"slide,omitempty"`
-	Author    string    `json:"author"`
-	Agent     bool      `json:"agent,omitempty"`
-	Body      string    `json:"body,omitempty"`
-	Status    string    `json:"status,omitempty"`
-	Time      time.Time `json:"time"`
+	Kind      string `json:"kind"`
+	DeckID    int    `json:"deckId"`
+	DeckTitle string `json:"deckTitle"`
+	URL       string `json:"url"`
+	Version   int    `json:"version,omitempty"`
+	CommentID int    `json:"commentId,omitempty"`
+	Slide     string `json:"slide,omitempty"`
+	Author    string `json:"author"`
+	Agent     bool   `json:"agent,omitempty"`
+	Body      string `json:"body,omitempty"`
+	Status    string `json:"status,omitempty"`
+	// Changes sums up a new version ("3 slides changed: cover, chiffre, fin").
+	Changes string `json:"changes,omitempty"`
+	// DiffURL opens the changes of a new version against the previous one.
+	DiffURL string    `json:"diffUrl,omitempty"`
+	Time    time.Time `json:"time"`
 }
 
 // Notifier receives events. Notify must not block.
@@ -134,6 +138,9 @@ func redact(raw string) string {
 func (w *Webhooks) Notify(e Event) {
 	if e.URL == "" && e.DeckID > 0 {
 		e.URL = w.base + "/d/" + strconv.Itoa(e.DeckID)
+	}
+	if e.Kind == KindVersion && e.DiffURL == "" && e.DeckID > 0 && e.Version > 1 {
+		e.DiffURL = fmt.Sprintf("%s/d/%d/diff?from=%d&to=%d", w.base, e.DeckID, e.Version-1, e.Version)
 	}
 	if e.Time.IsZero() {
 		e.Time = time.Now().UTC()
@@ -251,6 +258,12 @@ func Text(e Event) string {
 		fmt.Fprintf(&b, "✅ *%s* %s comment #%d%s of %s", who, verb, e.CommentID, on, deck)
 	case KindVersion:
 		fmt.Fprintf(&b, "🆕 *%s* published version %d of %s", who, e.Version, deck)
+		switch {
+		case e.Changes != "" && e.DiffURL != "":
+			fmt.Fprintf(&b, "\n%s · <%s|see the changes>", esc(e.Changes), e.DiffURL)
+		case e.DiffURL != "":
+			fmt.Fprintf(&b, "\n<%s|See the changes>", e.DiffURL)
+		}
 	default:
 		fmt.Fprintf(&b, "%s: %s on %s", e.Kind, who, deck)
 	}

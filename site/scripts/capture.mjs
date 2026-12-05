@@ -4,10 +4,11 @@
 //   go build -o /tmp/peitho ./cmd/peitho
 //   node site/scripts/capture.mjs /tmp/peitho
 //
-// Writes site/assets/shots/*.jpg and site/assets/shots/loop.json.
+// Writes site/assets/shots/*.jpg and site/assets/shots/loop.json, and the
+// diff screenshot of the docs (docs/assets/diff.jpg).
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -165,6 +166,21 @@ await page.goto(base + '/');
 await page.waitForTimeout(300);
 await page.screenshot({ path: join(out, 'dashboard-v2.jpg'), type: 'jpeg', quality: 82, clip: { x: 0, y: 0, width: 1440, height: 260 } });
 
+// 5. What changed between v1 and v2, side by side, as text and as Markdown.
+const diff = await tool('get_diff', { deck: 1 });
+if (diff.diff.summaryText !== '3 slides changed: cover, chiffre, fin') throw new Error('unexpected diff: ' + diff.diff.summaryText);
+await page.goto(base + '/d/1/diff?from=1&to=2&slide=chiffre');
+await page.frameLocator('iframe[data-side=to]').locator('.pt-slide.is-active [data-sid="chiffre.p1"]').waitFor();
+await page.waitForTimeout(800);
+await page.screenshot({ path: join(out, 'diff-slides.jpg'), type: 'jpeg', quality: 82, clip: { x: 0, y: 0, width: 1440, height: 640 } });
+copyFileSync(join(out, 'diff-slides.jpg'), join(root, 'docs', 'assets', 'diff.jpg'));
+await page.locator('[data-mode=text]').click();
+await page.waitForTimeout(300);
+await page.screenshot({ path: join(out, 'diff-text.jpg'), type: 'jpeg', quality: 82, clip: { x: 0, y: 0, width: 1440, height: 720 } });
+await page.locator('[data-mode=markdown]').click();
+await page.waitForTimeout(300);
+await page.screenshot({ path: join(out, 'diff-markdown.jpg'), type: 'jpeg', quality: 82, clip: { x: 0, y: 0, width: 1440, height: 800 } });
+
 await new Promise((r) => setTimeout(r, 1500)); // webhooks are sent in the background
 // The website shows these events. They are written from this script's own
 // scenario, after checking that the server really sent exactly them.
@@ -174,14 +190,14 @@ const expected = [
   ev('version', { version: 1, author: '', agent: false, body: 'First draft' }),
   ev('comment', { commentId: c1.id, version: 1, slide: 'chiffre', author: 'Sophie Laurent', agent: false, body: c1.body }),
   ev('comment', { commentId: c2.id, version: 1, slide: 'fin', author: 'Karim Benali', agent: false, body: c2.body }),
-  ev('version', { version: 2, author: agent, agent: true, body: 'Apply review: name the three levers, add the repo link, reword the cover' }),
+  ev('version', { version: 2, author: agent, agent: true, body: 'Apply review: name the three levers, add the repo link, reword the cover', changes: '3 slides changed: cover, chiffre, fin' }),
   ev('reply', { commentId: c1.id, slide: 'chiffre', author: agent, agent: true, body: 'Done in v2: "Ethos · Pathos · Logos" now sits under the 3.' }),
   ev('status', { commentId: c1.id, version: 2, slide: 'chiffre', author: agent, agent: true, status: 'resolved' }),
   ev('reply', { commentId: c2.id, slide: 'fin', author: agent, agent: true, body: 'Done in v2: the repository link is on the closing slide.' }),
   ev('status', { commentId: c2.id, version: 2, slide: 'fin', author: agent, agent: true, status: 'resolved' }),
 ];
-const keys = ['kind', 'deckId', 'deckTitle', 'version', 'commentId', 'slide', 'author', 'agent', 'body', 'status'];
-const norm = (e) => JSON.stringify(keys.map((k) => e[k] ?? (k === 'agent' ? false : k === 'author' || k === 'body' || k === 'slide' || k === 'status' ? '' : 0)));
+const keys = ['kind', 'deckId', 'deckTitle', 'version', 'commentId', 'slide', 'author', 'agent', 'body', 'status', 'changes'];
+const norm = (e) => JSON.stringify(keys.map((k) => e[k] ?? (k === 'agent' ? false : ['author', 'body', 'slide', 'status', 'changes'].includes(k) ? '' : 0)));
 if (hooks.length !== expected.length || hooks.some((h, i) => norm(h) !== norm(expected[i]))) {
   throw new Error('webhook events differ from the scenario:\n' + hooks.map(norm).join('\n'));
 }

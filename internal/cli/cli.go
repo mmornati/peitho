@@ -37,6 +37,8 @@ Usage:
                                             Publish a new version to the review server
   peitho pull <deck-id> [--server URL] [-o DIR]
                                             Download a published deck's source
+  peitho diff [deck-id] [--from N] [--to N] [--stat|--json]
+                                            Show what changed between two versions
   peitho version                            Print the version
 
 Run "peitho <command> -h" for the flags of a command.
@@ -72,6 +74,8 @@ func Run(args []string, stdout, stderr io.Writer, version string) int {
 		err = cmdServe(args[1:], stdout, stderr)
 	case "publish":
 		err = cmdPublish(args[1:], stdout)
+	case "diff":
+		err = cmdDiff(args[1:], stdout)
 	case "pull":
 		err = cmdPull(args[1:], stdout)
 	case "health":

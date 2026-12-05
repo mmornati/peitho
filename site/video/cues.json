@@ -1,5 +1,5 @@
 {
-  "duration": 108.423,
+  "duration": 121.522,
   "scenes": [
     {
       "id": "hook",
@@ -34,32 +34,37 @@
     {
       "id": "ask",
       "start": 57.731,
-      "end": 65.421
+      "end": 65.41
     },
     {
       "id": "fix",
-      "start": 66.02,
-      "end": 72.367
+      "start": 66.01,
+      "end": 72.357
     },
     {
       "id": "live",
-      "start": 72.967,
-      "end": 79.88
+      "start": 72.957,
+      "end": 79.87
+    },
+    {
+      "id": "compare",
+      "start": 80.47,
+      "end": 92.339
     },
     {
       "id": "notify",
-      "start": 80.48,
-      "end": 85.299
+      "start": 92.939,
+      "end": 98.398
     },
     {
       "id": "team",
-      "start": 85.899,
-      "end": 98.565
+      "start": 98.998,
+      "end": 111.664
     },
     {
       "id": "outro",
-      "start": 99.165,
-      "end": 106.323
+      "start": 112.264,
+      "end": 119.422
     }
   ]
 }

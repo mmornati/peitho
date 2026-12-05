@@ -35,6 +35,28 @@ Open `/d/<id>` and press **Review** (or **C**). Then click any element of the sl
 
 The panel shows this slide's threads, or every open thread with **Showing: all slides**. Elements with open comments carry a counter. Replies from agents are tagged **agent** and appear without reloading.
 
+### See what changed between versions
+
+From version 2 on, the deck view has a **Changes** button, and the dashboard a *changes* link. They open `/d/<id>/diff`, which compares two versions (by default the latest and the one before; pick any pair in the header):
+
+- **Slides**: the old and the new version of a slide side by side, as they are rendered. Added elements are outlined in blue (dashed), changed ones in ochre, and on the old side what was removed or rewritten in terracotta. The slide list shows which slides changed, were added, removed or moved; *Only changed* hides the others.
+- **Text**: a word diff of every changed element, slide by slide.
+- **Markdown**: the line diff of the source, like `git diff`. Click a hunk to open its slide.
+
+![The changes view of the demo deck: version 1 and version 2 of a slide side by side, the added line outlined in blue, and the comment it answers](assets/diff.jpg)
+
+The side panel shows the version message, and the comments and text edits that the new version resolved or applied on that slide, with the agent's reply. The URL keeps the versions, the view and the slide, so you can share it.
+
+Elements are matched on their text first, then on their id: when a paragraph is added above another one, the second one becomes `p2` but is shown as *moved, text unchanged*, not as rewritten.
+
+The same diff is available as JSON (`GET /api/decks/<id>/diff?from=1&to=2`), from the CLI and from MCP:
+
+```sh
+peitho diff 1               # latest version against the one before
+peitho diff 1 --from 1 --to 3 --stat
+peitho diff --json          # in a folder made by peitho publish or pull
+```
+
 ## 4. Let your coding agent fix the deck
 
 Add the MCP server to your agent:
@@ -56,7 +78,8 @@ Then ask: **"fix deck 1"** (or use the `fix_deck` prompt, `/mcp__peitho__fix_dec
 1. calls `get_feedback`: open comments and pending edits grouped by slide, with each slide's Markdown;
 2. edits the source (in the deck folder if you are in it, else from `get_deck`);
 3. publishes (`peitho publish` or the `publish_deck` tool);
-4. answers each thread with `resolve_comment` or asks a question with `reply_comment`, and marks edits `applied` or `rejected` with `set_edit_status`.
+4. answers each thread with `resolve_comment` or asks a question with `reply_comment`, and marks edits `applied` or `rejected` with `set_edit_status`;
+5. checks its work with `get_diff`, which also gives it what to tell you.
 
 ### MCP tools
 
@@ -71,6 +94,7 @@ Then ask: **"fix deck 1"** (or use the `fix_deck` prompt, `/mcp__peitho__fix_dec
 | `reply_comment`, `resolve_comment` | answer and close threads |
 | `set_edit_status` | mark an inline edit applied or rejected |
 | `publish_deck` | build and publish a new version from Markdown (+ files) |
+| `get_diff` | what changed between two versions: slides, word diffs, Markdown diff, resolved feedback, link to the diff page |
 
 ## Notifications
 
@@ -80,8 +104,8 @@ The server can post what happens on decks to webhooks: new comments, replies (fr
 PEITHO_WEBHOOKS=https://hooks.slack.com/services/T000/B000/XXXX peitho serve
 ```
 
-- **Slack** (`hooks.slack.com`, an [incoming webhook](https://api.slack.com/messaging/webhooks)) and **Google Chat** (`chat.googleapis.com`, a [space webhook](https://developers.google.com/workspace/chat/quickstart/webhooks)) get a one-line message with a link to the deck, and the start of the comment.
-- **Any other URL** gets the event as JSON: `kind` (`comment`, `reply`, `status`, `version`), `deckId`, `deckTitle`, `url`, `version`, `commentId`, `slide`, `author`, `agent`, `body`, `status`, `time`. With `PEITHO_WEBHOOK_SECRET` set, each request carries `X-Peitho-Signature: sha256=<hex HMAC-SHA256 of the body>`. Use it to plug in Teams workflows, email relays or your own bot.
+- **Slack** (`hooks.slack.com`, an [incoming webhook](https://api.slack.com/messaging/webhooks)) and **Google Chat** (`chat.googleapis.com`, a [space webhook](https://developers.google.com/workspace/chat/quickstart/webhooks)) get a one-line message with a link to the deck, and the start of the comment. A new version also says what changed ("3 slides changed: cover, chiffre, fin") with a link to the diff.
+- **Any other URL** gets the event as JSON: `kind` (`comment`, `reply`, `status`, `version`), `deckId`, `deckTitle`, `url`, `version`, `commentId`, `slide`, `author`, `agent`, `body`, `status`, `time`, and for versions `changes` and `diffUrl`. With `PEITHO_WEBHOOK_SECRET` set, each request carries `X-Peitho-Signature: sha256=<hex HMAC-SHA256 of the body>`. Use it to plug in Teams workflows, email relays or your own bot.
 
 Every event goes to every webhook. Delivery is in the background, with three attempts; failures are logged without the URL.
 

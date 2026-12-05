@@ -182,6 +182,8 @@ type builder struct {
 	opts Options
 	res  *Result
 	md   goldmark.Markdown
+	// outline, when set, receives every element instead of images being inlined.
+	outline func(Element)
 }
 
 func (b *builder) slide(s deck.Slide) (slideView, error) {
@@ -200,34 +202,28 @@ func (b *builder) slide(s deck.Slide) (slideView, error) {
 
 	counter := newCounter(s.ID)
 	var content strings.Builder
-	switch s.Layout {
-	case "two-cols":
-		parts := rightMarker.Split(s.Body, 2)
-		left := parts[0]
-		right := ""
-		if len(parts) == 2 {
-			right = parts[1]
-		} else {
-			b.warn(s.ID, "two-cols layout without a '::right::' line: everything is in the left column")
-		}
-		header, left := splitHeader(left)
-		if strings.TrimSpace(header) != "" {
-			h, err := b.blocks(header, s.ID, counter)
+	parts := splitLayout(s)
+	if parts.noRight {
+		b.warn(s.ID, "two-cols layout without a '::right::' line: everything is in the left column")
+	}
+	if parts.twoCols {
+		if strings.TrimSpace(parts.header) != "" {
+			h, err := b.blocks(parts.header, s.ID, counter)
 			if err != nil {
 				return v, err
 			}
 			content.WriteString(`<div class="pt-header">` + h + `</div>`)
 		}
-		l, err := b.blocks(left, s.ID, counter)
+		l, err := b.blocks(parts.left, s.ID, counter)
 		if err != nil {
 			return v, err
 		}
-		r, err := b.blocks(right, s.ID, counter)
+		r, err := b.blocks(parts.right, s.ID, counter)
 		if err != nil {
 			return v, err
 		}
 		content.WriteString(`<div class="pt-col pt-left">` + l + `</div><div class="pt-col pt-right">` + r + `</div>`)
-	default:
+	} else {
 		h, err := b.blocks(s.Body, s.ID, counter)
 		if err != nil {
 			return v, err
@@ -257,6 +253,27 @@ func (b *builder) slide(s deck.Slide) (slideView, error) {
 	return v, nil
 }
 
+// layoutParts is a slide body cut the way its layout shows it.
+type layoutParts struct {
+	twoCols, noRight    bool
+	header, left, right string
+}
+
+// splitLayout cuts a two-cols slide into its header and columns. Build and
+// Outline both use it, so that they hand out the same sids.
+func splitLayout(s deck.Slide) layoutParts {
+	if s.Layout != "two-cols" {
+		return layoutParts{}
+	}
+	parts := rightMarker.Split(s.Body, 2)
+	p := layoutParts{twoCols: true, noRight: len(parts) != 2}
+	if len(parts) == 2 {
+		p.right = parts[1]
+	}
+	p.header, p.left = splitHeader(parts[0])
+	return p
+}
+
 // splitHeader returns the leading headings of a column so that a two-cols
 // slide can show its title across both columns.
 func splitHeader(md string) (header, rest string) {
@@ -278,6 +295,12 @@ func (b *builder) blocks(md, slideID string, c *counter) (string, error) {
 			return ast.WalkContinue, nil
 		}
 		if img, ok := n.(*ast.Image); ok {
+			if b.outline != nil {
+				sid := c.next("img")
+				b.outline(Element{SID: sid, Kind: "img", Text: "![" + plainText(img, src) + "](" + string(img.Destination) + ")"})
+				img.SetAttributeString("data-sid", []byte(sid))
+				return ast.WalkContinue, nil
+			}
 			uri, err := b.inline(string(img.Destination), slideID)
 			if err != nil {
 				b.warn(slideID, err.Error())
@@ -294,6 +317,9 @@ func (b *builder) blocks(md, slideID string, c *counter) (string, error) {
 		var buf bytes.Buffer
 		if err := b.md.Renderer().Render(&buf, src, n); err != nil {
 			return "", err
+		}
+		if b.outline != nil {
+			b.outline(Element{SID: sid, Kind: kindOf(n), Text: htmlText(buf.String())})
 		}
 		fmt.Fprintf(&out, `<div class="pt-b pt-%s" data-sid="%s">%s</div>`, kindOf(n), template.HTMLEscapeString(sid), buf.String())
 	}

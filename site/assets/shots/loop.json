@@ -38,7 +38,8 @@
       "version": 2,
       "author": "Claude for Marco",
       "agent": true,
-      "body": "Apply review: name the three levers, add the repo link, reword the cover"
+      "body": "Apply review: name the three levers, add the repo link, reword the cover",
+      "changes": "3 slides changed: cover, chiffre, fin"
     },
     {
       "kind": "reply",

@@ -10,7 +10,7 @@ Peitho turns a Markdown file into a **single, self-contained HTML presentation**
 
 > Peitho is the Greek goddess of persuasion and eloquence, which is what a good deck is for.
 
-**Status:** early development, v0.3. The format, the CLI, the themes, the review server, the MCP server, SSO sign-in and roles, notifications, Docker and PostgreSQL work today; see the [roadmap](ROADMAP.md).
+**Status:** early development, v0.3. The format, the CLI, the themes, the review server, the MCP server, SSO sign-in and roles, notifications, diffs between versions, Docker and PostgreSQL work today; see the [roadmap](ROADMAP.md).
 
 **Website:** [mmornati.github.io/peitho](https://mmornati.github.io/peitho/), with a [two-minute video](https://mmornati.github.io/peitho/video/) and the [documentation](https://mmornati.github.io/peitho/docs/).
 
@@ -105,6 +105,7 @@ To share decks with your team, turn on SSO (Google Workspace, Entra ID, Okta, Ke
 | `peitho login [--server URL]` / `peitho logout` | connect the CLI to a server with sign-in |
 | `peitho health [--addr HOST:PORT]` | check that a server answers (Docker health check) |
 | `peitho pull <deck-id> [--server] [-o DIR]` | download a deck's source |
+| `peitho diff [deck-id] [--from N] [--to N] [--stat\|--json]` | what changed between two versions |
 
 ## Development
 

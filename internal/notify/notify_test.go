@@ -97,6 +97,30 @@ func TestFormats(t *testing.T) {
 	}
 }
 
+func TestVersionLinksToItsDiff(t *testing.T) {
+	s := &sink{}
+	srv := httptest.NewServer(s)
+	defer srv.Close()
+	w, err := NewWebhooks(Options{BaseURL: "https://slides.example.com", URLs: []string{srv.URL}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Notify(Event{Kind: KindVersion, DeckID: 7, Version: 1})
+	w.Notify(Event{Kind: KindVersion, DeckID: 7, Version: 3, Changes: "1 slide changed: intro"})
+	w.Close()
+	var got []Event
+	for _, b := range s.bodies {
+		var e Event
+		if err := json.Unmarshal(b, &e); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, e)
+	}
+	if len(got) != 2 || got[0].DiffURL != "" || got[1].DiffURL != "https://slides.example.com/d/7/diff?from=2&to=3" || got[1].Changes != "1 slide changed: intro" {
+		t.Errorf("events = %+v", got)
+	}
+}
+
 func TestTexts(t *testing.T) {
 	for _, c := range []struct {
 		e    Event
@@ -106,6 +130,8 @@ func TestTexts(t *testing.T) {
 		{Event{Kind: KindStatus, CommentID: 3, Author: "Ann", Status: "resolved", URL: "u", DeckTitle: "D"}, "✅ *Ann* resolved comment #3 of <u|D>"},
 		{Event{Kind: KindStatus, CommentID: 3, Author: "Ann", Status: "open", URL: "u", DeckTitle: "D"}, "✅ *Ann* reopened comment #3 of <u|D>"},
 		{Event{Kind: KindVersion, Version: 4, Author: "Ann", URL: "u", DeckTitle: "D"}, "🆕 *Ann* published version 4 of <u|D>"},
+		{Event{Kind: KindVersion, Version: 4, Author: "Ann", URL: "u", DeckTitle: "D", DiffURL: "x"}, "🆕 *Ann* published version 4 of <u|D>\n<x|See the changes>"},
+		{Event{Kind: KindVersion, Version: 4, Author: "Ann", URL: "u", DeckTitle: "D", DiffURL: "x", Changes: "1 slide changed: a<b", Body: "Fix"}, "🆕 *Ann* published version 4 of <u|D>\n1 slide changed: a&lt;b · <x|see the changes>\n> Fix"},
 	} {
 		if got := Text(c.e); got != c.want {
 			t.Errorf("Text = %q, want %q", got, c.want)

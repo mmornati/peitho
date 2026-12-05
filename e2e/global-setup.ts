@@ -1,7 +1,7 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { request } from '@playwright/test';
 import { createServer } from 'node:http';
-import { mkdirSync, rmSync, cpSync, readdirSync, openSync } from 'node:fs';
+import { mkdirSync, rmSync, cpSync, readdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 export const root = resolve(__dirname, '..');
@@ -163,6 +163,28 @@ export const reviewServer = 'http://127.0.0.1:8799';
 /** One review deck per browser project, so that projects running in parallel do not share comments. */
 export const reviewDecks: Record<string, number> = { chromium: 1, firefox: 2, webkit: 3 };
 
+/** Decks with two versions (the demo before and after its review), one per browser, for the diff view. */
+export const diffDecks: Record<string, number> = { chromium: 4, firefox: 5, webkit: 6 };
+
+export const demoV1Subtitle = 'La déesse grecque de la persuasion, et pourquoi elle donne son nom à un outil de slides';
+export const demoV2Subtitle = 'La déesse grecque de la persuasion, et l’outil de slides qui porte son nom';
+
+function publishDiffDecks(peitho: string) {
+  const v1 = join(out, 'diff-v1');
+  const v2 = join(out, 'diff-v2');
+  cpSync(join(root, 'examples', 'demo'), v1, { recursive: true });
+  cpSync(join(root, 'examples', 'demo'), v2, { recursive: true });
+  const md = readFileSync(join(v1, 'slides.md'), 'utf8')
+    .replace(demoV1Subtitle, demoV2Subtitle)
+    .replace('leviers, un seul objectif : convaincre', '**Ethos · Pathos · Logos**\n\nleviers, un seul objectif : convaincre')
+    .replace('Appuyez sur **C** pour ouvrir la revue et laisser un commentaire', 'Appuyez sur **C** pour ouvrir la revue et laisser un commentaire\n\n**github.com/mmornati/peitho**');
+  writeFileSync(join(v2, 'slides.md'), md);
+  for (const id of Object.values(diffDecks)) {
+    execFileSync(peitho, ['publish', join(v1, 'slides.md'), '--server', reviewServer, '--new', '-m', 'First draft', '--author', 'Marco'], { stdio: 'inherit' });
+    execFileSync(peitho, ['publish', join(v2, 'slides.md'), '--server', reviewServer, '--deck', String(id), '-m', 'Apply review', '--author', 'Claude for Marco'], { stdio: 'inherit' });
+  }
+}
+
 /** Starts "peitho serve" on a fresh data folder and publishes the showcase deck once per browser. */
 async function startReviewServer(peitho: string, deck: string) {
   const data = join(out, 'server-data');
@@ -189,6 +211,7 @@ async function startReviewServer(peitho: string, deck: string) {
   for (let i = 0; i < Object.keys(reviewDecks).length; i++) {
     execFileSync(peitho, ['publish', deck, '--server', reviewServer, '--new', '-m', 'e2e'], { stdio: 'inherit' });
   }
+  publishDiffDecks(peitho);
   return async () => {
     proc.kill();
   };

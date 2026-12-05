@@ -100,7 +100,9 @@ func (s *Service) Publish(req PublishRequest) (*PublishResult, error) {
 		return nil, err
 	}
 	res := &PublishResult{Deck: d, Version: d.Latest()}
-	s.emit(d.ID, notify.Event{Kind: notify.KindVersion, DeckTitle: d.Title, Version: res.Version, Author: req.Author, Agent: req.Agent, Body: req.Message})
+	if s.Notify != nil {
+		s.emit(d.ID, notify.Event{Kind: notify.KindVersion, DeckTitle: d.Title, Version: res.Version, Author: req.Author, Agent: req.Agent, Body: req.Message, Changes: s.Changes(d.ID, res.Version)})
+	}
 	for _, i := range built.Issues {
 		res.Warnings = append(res.Warnings, i.String())
 	}

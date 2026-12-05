@@ -104,12 +104,21 @@ func Build(d *deck.Deck, opts Options) (*Result, error) {
 	if opts.Theme != "" {
 		themeRef = opts.Theme
 	}
+	res := &Result{}
 	th, err := theme.LoadIn(themeRef, opts.BaseDir, opts.Root)
+	if err != nil && d.Slidev && opts.Theme == "" && deck.SlidevTheme(themeRef) {
+		res.Warnings = append(res.Warnings, Warning{"", fmt.Sprintf("Slidev theme %q is not available in Peitho: using %q", themeRef, theme.Default)})
+		th, err = theme.LoadIn("", opts.BaseDir, opts.Root)
+	}
 	if err != nil {
 		return nil, err
 	}
-
-	res := &Result{Theme: th.Name}
+	res.Theme = th.Name
+	for _, s := range d.Slides {
+		for _, c := range s.Compat {
+			res.Warnings = append(res.Warnings, Warning{s.ID, c})
+		}
+	}
 	b := &builder{opts: opts, res: res}
 	md := goldmark.New(
 		goldmark.WithExtensions(

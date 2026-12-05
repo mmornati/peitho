@@ -52,12 +52,17 @@ type Slide struct {
 	Notes string
 	// Line is the 1-based line of the source where the slide starts.
 	Line int
+	// Compat lists what a Slidev slide uses that Peitho does not show.
+	Compat []string
 }
 
 // Deck is a parsed Peitho deck.
 type Deck struct {
 	Meta   Meta
 	Slides []Slide
+	// Slidev is set when the source is written for Slidev (per-slide
+	// frontmatter, Slidev-only headmatter keys, or "format: slidev").
+	Slidev bool
 }
 
 // DefaultLayout is used when a slide does not ask for a layout.
@@ -77,20 +82,51 @@ func Parse(src []byte) (*Deck, error) {
 	src = bytes.ReplaceAll(src, []byte("\r\n"), []byte("\n"))
 	d := &Deck{}
 
-	body, bodyLine, err := splitFrontmatter(src, &d.Meta)
+	body, bodyLine, head, err := splitFrontmatter(src, &d.Meta)
 	if err != nil {
 		return nil, err
 	}
 
 	chunks := splitSlides(body, bodyLine)
+	// Slidev: a chunk made only of frontmatter keys belongs to the next slide.
+	fms := make([]map[string]any, len(chunks))
+	var kept []chunk
+	var keptFM []map[string]any
+	for i := 0; i < len(chunks); i++ {
+		if i+1 < len(chunks) {
+			if fm, ok := slideFrontmatter(chunks[i].text); ok {
+				d.Slidev = true
+				fms[i+1] = fm
+				continue
+			}
+		}
+		kept = append(kept, chunks[i])
+		keptFM = append(keptFM, fms[i])
+	}
+	if d.Slidev || isSlidevHead(head) {
+		d.Slidev = true
+		if len(keptFM) > 0 && keptFM[0] == nil {
+			keptFM[0] = headSlideValues(head)
+		}
+	}
 	used := map[string]int{}
-	for i, c := range chunks {
+	for i, c := range kept {
 		s, err := parseSlide(c.text, c.line)
 		if err != nil {
 			return nil, fmt.Errorf("slide %d (line %d): %w", i+1, c.line, err)
 		}
-		s.Index = i
-		s.ID = uniqueID(s.ID, i, used)
+		if d.Slidev {
+			slidevNotes(&s)
+			if keptFM[i] != nil {
+				applySlidev(&s, keptFM[i])
+				if s.Directives["hide"] == "true" || s.Directives["disabled"] == "true" {
+					continue
+				}
+			}
+			slidevFeatures(&s)
+		}
+		s.Index = len(d.Slides)
+		s.ID = uniqueID(s.ID, s.Index, used)
 		d.Slides = append(d.Slides, s)
 	}
 	if len(d.Slides) == 0 {
@@ -102,10 +138,10 @@ func Parse(src []byte) (*Deck, error) {
 	return d, nil
 }
 
-func splitFrontmatter(src []byte, meta *Meta) (body string, line int, err error) {
+func splitFrontmatter(src []byte, meta *Meta) (body string, line int, raw string, err error) {
 	text := string(src)
 	if !strings.HasPrefix(text, "---\n") {
-		return text, 1, nil
+		return text, 1, "", nil
 	}
 	rest := text[4:]
 	end := strings.Index(rest, "\n---\n")
@@ -115,19 +151,19 @@ func splitFrontmatter(src []byte, meta *Meta) (body string, line int, err error)
 			end = len(rest) - 4
 			closing = 4
 		} else {
-			return "", 0, errors.New("frontmatter is not closed by a '---' line")
+			return "", 0, "", errors.New("frontmatter is not closed by a '---' line")
 		}
 	}
 	fm := rest[:end]
 	if err := yaml.Unmarshal([]byte(fm), meta); err != nil {
-		return "", 0, fmt.Errorf("invalid frontmatter: %w", err)
+		return "", 0, "", fmt.Errorf("invalid frontmatter: %w", err)
 	}
 	consumed := 4 + end + closing
 	line = 1 + strings.Count(text[:consumed], "\n")
 	if consumed > len(text) {
 		consumed = len(text)
 	}
-	return text[consumed:], line, nil
+	return text[consumed:], line, fm, nil
 }
 
 type chunk struct {

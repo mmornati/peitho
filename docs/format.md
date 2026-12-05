@@ -77,3 +77,17 @@ Counting per kind keeps ids stable when text changes or when a block of another 
 ## Raw HTML
 
 Raw HTML is allowed (decks are trusted content), but `peitho lint` warns about inline colors, fonts and `<style>` blocks: put styling in a theme so that switching themes keeps working.
+
+## Coming from Slidev
+
+Peitho reads a [Slidev](https://sli.dev) deck as it is, so you can review an existing deck without rewriting it:
+
+- the per-slide frontmatter (`---` / `layout: center` / `---`) becomes the slide's directives: `layout`, `class`, `image` (a `/photo.png` path is read from `public/`), `id`; `hide: true` and `disabled: true` leave the slide out;
+- the comment at the end of a slide is its speaker notes;
+- `::right::` works as in Peitho, `::left::` and `::default::` are dropped;
+- layouts are mapped: `intro` → `cover`, `fact` → `big-number`, `statement` and `end` → `center`, `two-cols-header` → `two-cols`, `image-left` and `image` → `image-right`, `full`, `none` and `iframe*` → `default`;
+- a Slidev theme (`seriph`, `@org/slidev-theme-x`...) is replaced by Peitho's default theme; pick one of Peitho's with `--theme` or in the frontmatter.
+
+A deck is read this way when it has per-slide frontmatter, Slidev-only headmatter keys (`highlighter`, `mdc`, `transition`, `drawings`...) or `format: slidev`. Vue components, `v-click` and other Slidev-only features are kept as plain HTML: `peitho lint` lists them under the `slidev` rule, and so does `peitho build`.
+
+To move to Peitho's format for good, `peitho convert slides.md -o slides.peitho.md` writes the same deck with Peitho directives and notes.

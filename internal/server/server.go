@@ -277,7 +277,7 @@ func (s *Server) getSource(w http.ResponseWriter, r *http.Request) {
 // publish accepts multipart/form-data with fields source (zip file), entry,
 // author and message.
 func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
-	deckID, owner := 0, ""
+	deckID, owner, by := 0, "", ""
 	author := r.FormValue("author")
 	if r.PathValue("id") != "" {
 		d, u, ok := s.deckFor(w, r, access.Editor, false)
@@ -286,7 +286,7 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 		}
 		deckID = d.ID
 		if u != nil {
-			author = u.Display()
+			author, by = u.Display(), u.Email
 		}
 	} else {
 		u, ok := s.signedIn(w, r, false)
@@ -294,7 +294,7 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if u != nil {
-			owner, author = u.Email, u.Display()
+			owner, author, by = u.Email, u.Display(), u.Email
 		}
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, MaxUpload)
@@ -321,7 +321,7 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.svc.Publish(review.PublishRequest{
 		DeckID: deckID, Files: files, Entry: r.FormValue("entry"),
-		Author: author, Message: r.FormValue("message"), Owner: owner,
+		Author: author, Message: r.FormValue("message"), Owner: owner, By: by,
 	})
 	if err != nil {
 		s.fail(w, err)
@@ -354,7 +354,7 @@ func (s *Server) addComment(w http.ResponseWriter, r *http.Request) {
 	if !readJSONBody(w, r, &c) {
 		return
 	}
-	out, err := s.svc.AddComment(d.ID, store.Comment{Version: c.Version, Slide: c.Slide, SID: c.SID, Quote: truncate(c.Quote, 500), Body: c.Body, Author: authorOf(u, c.Author)})
+	out, err := s.svc.AddComment(d.ID, store.Comment{Version: c.Version, Slide: c.Slide, SID: c.SID, Quote: truncate(c.Quote, 500), Body: c.Body, Author: authorOf(u, c.Author), By: emailOf(u)})
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -398,7 +398,7 @@ func (s *Server) setCommentStatus(w http.ResponseWriter, r *http.Request) {
 	if !readJSONBody(w, r, &body) {
 		return
 	}
-	out, err := s.svc.SetCommentStatus(id, cid, body.Status, authorOf(u, body.By), false)
+	out, err := s.svc.SetCommentStatus(id, cid, body.Status, authorOf(u, body.By), emailOf(u), false)
 	if err != nil {
 		s.fail(w, err)
 		return

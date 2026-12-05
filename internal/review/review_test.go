@@ -1,6 +1,7 @@
 package review
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/mmornati/peitho/internal/notify"
@@ -35,7 +36,7 @@ func TestEventsAreNotified(t *testing.T) {
 	if _, err := s.Publish(PublishRequest{DeckID: id, Files: files2, Author: "Claude for Ann", Agent: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SetCommentStatus(id, c.ID, store.StatusResolved, "Claude for Ann", true); err != nil {
+	if _, err := s.SetCommentStatus(id, c.ID, store.StatusResolved, "Claude for Ann", "", true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.AddComment(id, store.Comment{Body: " "}); err == nil {
@@ -53,8 +54,33 @@ func TestEventsAreNotified(t *testing.T) {
 	}
 	for i, w := range want {
 		w.DeckID, w.DeckTitle = id, "Q3"
-		if got[i] != w {
+		if !reflect.DeepEqual(got[i], w) {
 			t.Errorf("event %d = %+v\nwant %+v", i, got[i], w)
 		}
+	}
+}
+
+func TestRecipients(t *testing.T) {
+	d := &store.Deck{Owner: "Ann@example.com", Members: map[string]string{
+		"ed@example.com": "editor", "carl@example.com": "commenter", "vic@example.com": "viewer",
+	}}
+	c := &store.Comment{By: "carl@example.com", Replies: []store.Reply{{By: "ann@example.com"}, {By: ""}, {By: "zoe@example.com"}}}
+	for _, tc := range []struct {
+		kind, by string
+		c        *store.Comment
+		want     []string
+	}{
+		{notify.KindComment, "carl@example.com", nil, []string{"ann@example.com", "ed@example.com"}},
+		{notify.KindComment, "ann@example.com", nil, []string{"ed@example.com"}},
+		{notify.KindReply, "ed@example.com", c, []string{"ann@example.com", "carl@example.com", "zoe@example.com"}},
+		{notify.KindStatus, "ANN@example.com", c, []string{"carl@example.com", "zoe@example.com"}},
+		{notify.KindVersion, "ed@example.com", nil, []string{"ann@example.com", "carl@example.com", "vic@example.com"}},
+	} {
+		if got := Recipients(d, tc.kind, tc.c, tc.by); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s by %s: %v, want %v", tc.kind, tc.by, got, tc.want)
+		}
+	}
+	if got := Recipients(&store.Deck{}, notify.KindVersion, nil, ""); len(got) != 0 {
+		t.Errorf("without sign-in: %v", got)
 	}
 }

@@ -82,7 +82,7 @@ Reviewers open the deck, press **C**, click any element and comment on it or fix
 
 To try the whole loop, publish the French demo deck in [`examples/demo`](examples/demo/slides.md): `cd examples/demo && peitho publish`.
 
-To share decks with your team, turn on SSO with OpenID Connect or SAML 2.0 (Google Workspace, Entra ID, Okta, Keycloak, ADFS...): people sign in, each deck has an owner, editors, commenters and viewers, `peitho login` connects the CLI, and MCP clients sign in with the same SSO through OAuth. See [docs/auth.md](docs/auth.md). To deploy it, use the Docker image or the Compose example with HTTPS, with files or PostgreSQL storage: [docs/deploy.md](docs/deploy.md). To hear about new comments, agent replies and versions in Slack or Google Chat, set `PEITHO_WEBHOOKS` ([docs/review.md](docs/review.md#notifications)).
+To share decks with your team, turn on SSO with OpenID Connect or SAML 2.0 (Google Workspace, Entra ID, Okta, Keycloak, ADFS...): people sign in, each deck has an owner, editors, commenters and viewers, `peitho login` connects the CLI, and MCP clients sign in with the same SSO through OAuth. See [docs/auth.md](docs/auth.md). To deploy it, use the Docker image or the Compose example with HTTPS, with files or PostgreSQL storage: [docs/deploy.md](docs/deploy.md). To hear about new comments, agent replies and versions in Slack or Google Chat, set `PEITHO_WEBHOOKS`; to email the people concerned, set `PEITHO_SMTP_URL` ([docs/review.md](docs/review.md#notifications)).
 
 ## Working with coding agents
 

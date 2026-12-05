@@ -49,6 +49,19 @@ type Event struct {
 	// DiffURL opens the changes of a new version against the previous one.
 	DiffURL string    `json:"diffUrl,omitempty"`
 	Time    time.Time `json:"time"`
+	// Recipients are the emails of the people concerned (never the one who
+	// acted), for personal notifications such as emails.
+	Recipients []string `json:"-"`
+}
+
+// Multi sends every event to several notifiers.
+type Multi []Notifier
+
+// Notify implements Notifier.
+func (m Multi) Notify(e Event) {
+	for _, n := range m {
+		n.Notify(e)
+	}
 }
 
 // Notifier receives events. Notify must not block.

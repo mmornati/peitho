@@ -72,6 +72,8 @@ async function waitFor(url: string, proc: ChildProcess, what: string) {
 
 export const ssoServer = 'http://127.0.0.1:8797';
 export const fakeIdP = 'http://127.0.0.1:8798';
+/** Lists, as JSON, the emails the fake SMTP server received. */
+export const mailbox = 'http://127.0.0.1:8792';
 
 /** One SSO deck per browser project, owned by alice@example.com. */
 export const ssoDecks: Record<string, number> = { chromium: 1, firefox: 2, webkit: 3 };
@@ -88,6 +90,13 @@ async function startSSOServer(peitho: string, deck: string) {
   const idp = spawn(idpBin, ['-addr', '127.0.0.1:8798', '-client', 'peitho-e2e', '-redirect', `${ssoServer}/auth/callback`], { stdio: ['ignore', idpLog, idpLog] });
   await waitFor(`${fakeIdP}/.well-known/openid-configuration`, idp, 'fake OIDC provider');
 
+  // Email notifications of the SSO server go to a fake SMTP server.
+  const smtpBin = resolve(__dirname, '.bin', process.platform === 'win32' ? 'fakesmtp.exe' : 'fakesmtp');
+  execFileSync('go', ['build', '-o', smtpBin, './internal/notify/fakesmtp/cmd'], { cwd: root, stdio: 'inherit' });
+  const smtpLog = openSync(join(out, 'fakesmtp.log'), 'w');
+  const smtp = spawn(smtpBin, ['-addr', '127.0.0.1:8793', '-http', '127.0.0.1:8792'], { stdio: ['ignore', smtpLog, smtpLog] });
+  await waitFor(`${mailbox}/`, smtp, 'fake SMTP server');
+
   const data = join(out, 'sso-data');
   mkdirSync(data, { recursive: true });
   const log = openSync(join(out, 'sso-server.log'), 'w');
@@ -95,7 +104,10 @@ async function startSSOServer(peitho: string, deck: string) {
     peitho,
     ['serve', '--addr', '127.0.0.1:8797', '--data', data, '--url', ssoServer, '--oidc-issuer', fakeIdP,
       '--oidc-client-id', 'peitho-e2e', '--allowed-domains', 'example.com'],
-    { stdio: ['ignore', log, log] },
+    {
+      stdio: ['ignore', log, log],
+      env: { ...process.env, PEITHO_SMTP_URL: 'smtp://127.0.0.1:8793', PEITHO_EMAIL_FROM: 'Peitho <peitho@example.com>', PEITHO_EMAIL_DIGEST: '1s' },
+    },
   );
   await waitFor(`${ssoServer}/healthz`, proc, 'peitho serve with SSO');
 
@@ -130,6 +142,7 @@ async function startSSOServer(peitho: string, deck: string) {
   return async () => {
     proc.kill();
     idp.kill();
+    smtp.kill();
   };
 }
 

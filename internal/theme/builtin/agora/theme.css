@@ -1,0 +1,13 @@
+/* Agora: a thin accent rule under titles, a quiet cover. */
+.layout-default .pt-content > .pt-h:first-child h1::after,
+.layout-default .pt-content > .pt-h:first-child h2::after,
+.layout-two-cols .pt-header h1::after, .layout-two-cols .pt-header h2::after {
+  content: ""; display: block; width: 72px; height: 6px; border-radius: 3px; margin-top: 18px; background: var(--pt-color-primary);
+}
+.layout-cover { background: linear-gradient(135deg, var(--pt-color-bg) 55%, var(--pt-color-surface) 55%); }
+.layout-cover h1 { letter-spacing: -0.02em; }
+.layout-cover p { color: var(--pt-color-muted); font-size: 34px; }
+.layout-section { background: var(--pt-color-primary); color: #fff; }
+.layout-section h1, .layout-section h2 { color: #fff; }
+.layout-section p { color: rgba(255,255,255,.82); }
+.layout-quote blockquote::before { content: "\201C"; display: block; font-size: 120px; line-height: .8; color: var(--pt-color-primary); }

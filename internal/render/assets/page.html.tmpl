@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="{{.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="{{.Generator}}">
+{{- if .Author}}
+<meta name="author" content="{{.Author}}">
+{{- end}}
+<title>{{.Title}}</title>
+<style>
+{{.CSS}}
+</style>
+</head>
+<body data-peitho-version="{{.Version}}" data-theme="{{.Theme}}" data-deck-title="{{.Title}}">
+<main class="pt-viewport" aria-roledescription="presentation">
+<div class="pt-stage">
+{{- range .Slides}}
+<section class="{{.Classes}}" id="slide-{{.ID}}" data-slide-id="{{.ID}}" data-index="{{.Index}}" data-layout="{{.Layout}}" data-title="{{.Title}}" aria-roledescription="slide" aria-label="{{.Number}}: {{.Title}}">
+<div class="pt-content">{{.Content}}</div>
+{{- if .Side}}
+<div class="pt-side" role="img" style="{{.Side}}"></div>
+{{- end}}
+{{- if $.Logo}}
+<img class="pt-logo" src="{{$.Logo}}" alt="">
+{{- end}}
+{{- if .Notes}}
+<aside class="pt-notes">{{.Notes}}</aside>
+{{- end}}
+</section>
+{{- end}}
+</div>
+</main>
+<div class="pt-progress" aria-hidden="true"></div>
+<nav class="pt-controls" aria-label="Slide controls">
+<button type="button" data-pt-action="prev" aria-label="Previous slide">&#8592;</button>
+<span class="pt-counter" aria-live="polite"></span>
+<button type="button" data-pt-action="next" aria-label="Next slide">&#8594;</button>
+<button type="button" data-pt-action="overview" aria-label="Overview">&#9638;</button>
+<button type="button" data-pt-action="notes" aria-label="Speaker notes">&#9998;</button>
+<button type="button" data-pt-action="fullscreen" aria-label="Fullscreen">&#9974;</button>
+</nav>
+<div class="pt-notes-panel" aria-label="Speaker notes"><h4>Notes</h4><div class="pt-notes-body"></div></div>
+<div class="pt-overview" aria-label="Overview">
+{{- range .Slides}}
+<button type="button" data-pt-goto="{{.Index}}"><span>{{.Number}}</span>{{.Title}}</button>
+{{- end}}
+</div>
+<div class="pt-help" role="dialog" aria-label="Keyboard shortcuts">
+<div><kbd>&#8594;</kbd>Next slide (also Space, Page Down)</div>
+<div><kbd>&#8592;</kbd>Previous slide</div>
+<div><kbd>O</kbd>Overview</div>
+<div><kbd>N</kbd>Speaker notes</div>
+<div><kbd>F</kbd>Fullscreen</div>
+<div><kbd>?</kbd>This help</div>
+</div>
+<script>
+{{.JS}}
+</script>
+</body>
+</html>

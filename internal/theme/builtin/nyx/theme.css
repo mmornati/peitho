@@ -1,0 +1,16 @@
+/* Nyx: terminal-like prompts on titles, a faint grid on cover and section slides. */
+.layout-default .pt-content > .pt-h:first-child h1::before,
+.layout-default .pt-content > .pt-h:first-child h2::before,
+.layout-two-cols .pt-header h1::before, .layout-two-cols .pt-header h2::before { content: "> "; color: var(--pt-color-primary); }
+.layout-cover, .layout-section {
+  background-color: var(--pt-color-bg);
+  background-image: linear-gradient(var(--pt-color-border) 1px, transparent 1px), linear-gradient(90deg, var(--pt-color-border) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+.layout-cover h1 { color: var(--pt-color-primary); }
+.layout-cover p { color: var(--pt-color-muted); font-family: var(--pt-font-mono); }
+.layout-section h1, .layout-section h2 { color: var(--pt-color-accent); }
+.pt-slide pre { border: 1px solid var(--pt-color-border); }
+.pt-slide code { color: var(--pt-color-primary); }
+.pt-slide pre code { color: inherit; }
+.layout-big-number h1 { text-shadow: 0 0 40px rgba(124, 242, 193, .35); }

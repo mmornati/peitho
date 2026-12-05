@@ -4,16 +4,18 @@ All notable changes to Peitho. The project follows [semantic versioning](https:/
 
 ## Unreleased
 
+### Added
+
+- **Sign in with GitHub** (`--github-client-id`, `PEITHO_GITHUB_CLIENT_SECRET`): an OAuth App, people known by their primary verified email, `--allowed-emails` or `--allowed-domains` required. GitHub Enterprise Server with `--github-url` and `--github-api-url`.
+- Deployment guide for Coolify, and publishing from CI with `PEITHO_TOKEN`.
+- Tests that call every route and every MCP tool as every role (none, viewer, commenter, editor, owner, admin, signed out).
+
 ### Security
 
 - A signed-in account removed from `--allowed-domains` or `--allowed-emails` now loses access on its next request: browser sessions, CLI tokens and MCP access tokens were still accepted until they expired.
 - A live review stream ends (within 20 seconds) when the deck is unshared or the account is no longer allowed.
 - `peitho logout` revokes its token on the server; OAuth clients can revoke theirs at `/oauth/revoke` (RFC 7009, advertised in the server metadata).
 - A deck that does not exist and a deck you cannot see now give exactly the same `404` answer, on the API, the pages and MCP.
-
-### Added
-
-- Tests that call every route and every MCP tool as every role (none, viewer, commenter, editor, owner, admin, signed out).
 
 ## 1.0.0
 

@@ -45,7 +45,9 @@ export default async function globalSetup() {
   const stopOpen = await startReviewServer(peitho, decks.showcase);
   const stopSSO = await startSSOServer(peitho, decks.showcase);
   const stopSAML = await startSAMLServer(peitho);
+  const stopGitHub = await startGitHubServer(peitho);
   return async () => {
+    await stopGitHub();
     await stopOpen();
     await stopSSO();
     await stopSAML();
@@ -170,6 +172,34 @@ async function startSAMLServer(peitho: string) {
   return async () => {
     proc.kill();
     idp.kill();
+  };
+}
+
+export const githubServer = 'http://127.0.0.1:8802';
+export const fakeGitHub = 'http://127.0.0.1:8801';
+
+/** Starts a fake GitHub and "peitho serve" signing in with it. */
+async function startGitHubServer(peitho: string) {
+  const ghBin = resolve(__dirname, '.bin', process.platform === 'win32' ? 'fakegithub.exe' : 'fakegithub');
+  execFileSync('go', ['build', '-o', ghBin, './internal/auth/fakegithub/cmd'], { cwd: root, stdio: 'inherit' });
+  const ghLog = openSync(join(out, 'fakegithub.log'), 'w');
+  const gh = spawn(ghBin, ['-addr', '127.0.0.1:8801', '-redirect', `${githubServer}/auth/callback`], { stdio: ['ignore', ghLog, ghLog] });
+  await waitFor(`${fakeGitHub}/`, gh, 'fake GitHub');
+
+  const data = join(out, 'github-data');
+  mkdirSync(data, { recursive: true });
+  const log = openSync(join(out, 'github-server.log'), 'w');
+  const proc = spawn(
+    peitho,
+    ['serve', '--addr', '127.0.0.1:8802', '--data', data, '--url', githubServer,
+      '--github-client-id', 'peitho-e2e', '--github-url', fakeGitHub, '--github-api-url', fakeGitHub,
+      '--allowed-emails', 'dana@example.com,unverified@example.com'],
+    { stdio: ['ignore', log, log], env: { ...process.env, PEITHO_GITHUB_CLIENT_SECRET: 'e2e-secret' } },
+  );
+  await waitFor(`${githubServer}/healthz`, proc, 'peitho serve with GitHub sign-in');
+  return async () => {
+    proc.kill();
+    gh.kill();
   };
 }
 

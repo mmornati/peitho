@@ -1,6 +1,6 @@
 # Sign-in, sharing and access
 
-Without options, `peitho serve` runs for one person on `127.0.0.1` and asks nobody to sign in. To share decks with other people, turn on sign-in with any OpenID Connect provider (Google Workspace, Microsoft Entra ID, Okta, Keycloak, Authentik...) or any SAML 2.0 identity provider (ADFS, Entra ID, Okta, Shibboleth, PingFederate...).
+Without options, `peitho serve` runs for one person on `127.0.0.1` and asks nobody to sign in. To share decks with other people, turn on sign-in with any OpenID Connect provider (Google Workspace, Microsoft Entra ID, Okta, Keycloak, Authentik...) any SAML 2.0 identity provider (ADFS, Entra ID, Okta, Shibboleth, PingFederate...), or GitHub accounts.
 
 Once sign-in is on:
 
@@ -10,7 +10,7 @@ Once sign-in is on:
 
 ## 1. Create an OAuth client at your provider
 
-Using SAML instead? Skip to [SAML 2.0](#saml-20).
+Using SAML or GitHub instead? Skip to [SAML 2.0](#saml-20) or [GitHub](#github).
 
 The redirect URI is `<public URL>/auth/callback`, for example `https://slides.example.com/auth/callback`.
 
@@ -78,6 +78,28 @@ Use SAML when your identity provider does not speak OpenID Connect, or when your
 How it works: Peitho sends an `AuthnRequest` with the HTTP-Redirect binding and reads the answer posted to `/auth/saml/acs`. It checks the signature against the provider's metadata, the audience, the validity window and that the answer is for the request this browser started (the request ID is kept in a signed cookie, so a stolen answer cannot be replayed elsewhere). Encrypted assertions are supported. Sign-ins started from the identity provider's portal are not accepted: open Peitho, it sends you to sign in. When the metadata comes from a URL, Peitho reads it again every day, so certificate rollovers at the provider need no restart.
 
 The answer comes back as a cross-site POST, so Peitho must be served over HTTPS (the pending request cookie is `SameSite=None; Secure`). Over plain `http`, only an identity provider on the same host works, which is enough for local tests.
+
+### GitHub
+
+Sign in with GitHub accounts: handy for a personal server, open source reviewers or a team that lives on GitHub. GitHub is not an OpenID Connect provider for people's sign-in, so Peitho talks to it as an OAuth App and knows each person by the **primary email address GitHub verified** on their account.
+
+1. On GitHub, open *Settings → Developer settings → OAuth Apps → New OAuth App* (or the same page of an organization). Set the *Homepage URL* to your public URL and the *Authorization callback URL* to `<public URL>/auth/callback`, for example `https://slides.example.com/auth/callback`. Then *Generate a new client secret*.
+2. Start the server, with the people allowed in:
+
+    ```sh
+    export PEITHO_GITHUB_CLIENT_SECRET=...      # never on the command line
+    peitho serve --addr 0.0.0.0:8790 --url https://slides.example.com --data /srv/peitho \
+      --github-client-id Ov23li... \
+      --allowed-emails marco@example.com,sophie@example.org --admins marco@example.com
+    ```
+
+Everybody has a GitHub account, so `--allowed-emails` or `--allowed-domains` is required: Peitho refuses to start without one. Peitho asks GitHub for `read:user` and `user:email` only (read-only: the name and the email addresses). An account whose primary email is not verified is refused. Roles, sharing, `peitho login` and OAuth for MCP clients work as with the other sign-ins.
+
+| Flag | Environment | Meaning |
+|---|---|---|
+| `--github-client-id` | `PEITHO_GITHUB_CLIENT_ID` | client id of the OAuth App; turns sign-in with GitHub on |
+| `--github-client-secret` | `PEITHO_GITHUB_CLIENT_SECRET` | its client secret (prefer the variable) |
+| `--github-url`, `--github-api-url` | `PEITHO_GITHUB_URL`, `PEITHO_GITHUB_API_URL` | GitHub Enterprise Server only: `https://github.example.com` and `https://github.example.com/api/v3` |
 
 ## 3. Roles and sharing
 

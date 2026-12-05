@@ -54,18 +54,17 @@ func Resolve(root, baseDir, ref string) (string, error) {
 // an os.Root, so a confined deck cannot escape its folder, even through
 // symbolic links.
 func open(root, p string) (*os.Root, string, error) {
-	if root == "" {
-		wd, err := os.Getwd()
-		if err != nil {
-			return nil, "", err
-		}
-		root = filepath.VolumeName(wd) + string(filepath.Separator)
-	}
-	absRoot, err := filepath.Abs(root)
+	absP, err := filepath.Abs(p)
 	if err != nil {
 		return nil, "", err
 	}
-	absP, err := filepath.Abs(p)
+	if root == "" {
+		root, err = fsRoot(absP)
+		if err != nil {
+			return nil, "", err
+		}
+	}
+	absRoot, err := filepath.Abs(root)
 	if err != nil {
 		return nil, "", err
 	}
@@ -110,4 +109,21 @@ func DirFS(root, p string) (fs.FS, error) {
 		return r.FS(), nil
 	}
 	return fs.Sub(r.FS(), filepath.ToSlash(rel))
+}
+
+// fsRoot returns the root of the file system that holds the absolute path p:
+// "/" on Unix, the drive ("C:\\") on Windows. It is built from constants
+// rather than from p.
+func fsRoot(p string) (string, error) {
+	vol := filepath.VolumeName(p)
+	if vol == "" {
+		return string(filepath.Separator), nil
+	}
+	for c := 'A'; c <= 'Z'; c++ {
+		drive := string(c) + ":"
+		if strings.EqualFold(vol, drive) {
+			return drive + string(filepath.Separator), nil
+		}
+	}
+	return "", fmt.Errorf("%s: network paths are not supported", p)
 }

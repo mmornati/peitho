@@ -24,6 +24,7 @@ import (
 	"github.com/yuin/goldmark/text"
 
 	"github.com/mmornati/peitho/internal/deck"
+	"github.com/mmornati/peitho/internal/safepath"
 	"github.com/mmornati/peitho/internal/theme"
 )
 
@@ -43,6 +44,8 @@ var Version = "dev"
 type Options struct {
 	// BaseDir is used to resolve relative image and theme paths.
 	BaseDir string
+	// Root, when set, confines image and theme paths to this folder.
+	Root string
 	// Theme overrides the theme chosen in the deck frontmatter.
 	Theme string
 	// AllowRemote keeps remote (http/https) images as links instead of failing lint.
@@ -102,7 +105,7 @@ func Build(d *deck.Deck, opts Options) (*Result, error) {
 	if opts.Theme != "" {
 		themeRef = opts.Theme
 	}
-	th, err := theme.Load(themeRef, opts.BaseDir)
+	th, err := theme.LoadIn(themeRef, opts.BaseDir, opts.Root)
 	if err != nil {
 		return nil, err
 	}
@@ -313,9 +316,9 @@ func (b *builder) inline(ref, slide string) (string, error) {
 		}
 		return ref, nil
 	}
-	p := ref
-	if !filepath.IsAbs(p) {
-		p = filepath.Join(b.opts.BaseDir, filepath.FromSlash(p))
+	p, err := safepath.Resolve(b.opts.Root, b.opts.BaseDir, ref)
+	if err != nil {
+		return ref, fmt.Errorf("cannot inline %s: %w", ref, err)
 	}
 	data, err := os.ReadFile(p) //nolint:gosec // reading the deck author's own assets is the point
 	if err != nil {

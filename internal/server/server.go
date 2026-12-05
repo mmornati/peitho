@@ -102,7 +102,7 @@ func (s *Server) logRequests(next http.Handler) http.Handler {
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(sw, r)
 		if r.URL.Path != "/healthz" {
-			s.log.Info("request", "method", r.Method, "path", r.URL.Path, "status", sw.status, "duration", time.Since(start).Round(time.Millisecond))
+			s.log.Info("request", "method", logSafe(r.Method), "path", logSafe(r.URL.Path), "status", sw.status, "duration", time.Since(start).Round(time.Millisecond))
 		}
 	})
 }
@@ -261,7 +261,7 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.log.Info("published", "deck", res.Deck.ID, "version", res.Version, "title", res.Deck.Title)
+	s.log.Info("published", "deck", res.Deck.ID, "version", res.Version, "title", logSafe(res.Deck.Title))
 	writeJSON(w, http.StatusCreated, res)
 }
 
@@ -426,7 +426,7 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusRequestEntityTooLarge, err.Error())
 		return
 	}
-	s.log.Warn("request failed", "err", err)
+	s.log.Warn("request failed", "err", logSafe(err.Error()))
 	writeError(w, http.StatusUnprocessableEntity, err.Error())
 }
 
@@ -447,4 +447,9 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n]
+}
+
+// logSafe neutralizes line breaks so request data cannot forge log entries.
+func logSafe(v string) string {
+	return strings.NewReplacer("\n", `\n`, "\r", `\r`).Replace(v)
 }

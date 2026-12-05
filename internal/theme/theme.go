@@ -25,6 +25,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/mmornati/peitho/internal/safepath"
 )
 
 //go:embed builtin
@@ -80,10 +82,15 @@ func Builtins() ([]Info, error) {
 // Load resolves a theme by built-in name or by folder path. Relative folder
 // paths are resolved against baseDir.
 func Load(ref, baseDir string) (*Theme, error) {
-	return load(ref, baseDir, map[string]bool{})
+	return load(ref, baseDir, "", map[string]bool{})
 }
 
-func load(ref, baseDir string, seen map[string]bool) (*Theme, error) {
+// LoadIn is Load with theme folders confined to root (see safepath).
+func LoadIn(ref, baseDir, root string) (*Theme, error) {
+	return load(ref, baseDir, root, map[string]bool{})
+}
+
+func load(ref, baseDir, root string, seen map[string]bool) (*Theme, error) {
 	if ref == "" {
 		ref = Default
 	}
@@ -92,7 +99,7 @@ func load(ref, baseDir string, seen map[string]bool) (*Theme, error) {
 	}
 	seen[ref] = true
 
-	fsys, dir, err := locate(ref, baseDir)
+	fsys, dir, err := locate(ref, baseDir, root)
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +119,7 @@ func load(ref, baseDir string, seen map[string]bool) (*Theme, error) {
 	tokens := map[string]string{}
 	css := ""
 	if t.Extends != "" {
-		parent, err := load(t.Extends, dir, seen)
+		parent, err := load(t.Extends, dir, root, seen)
 		if err != nil {
 			return nil, err
 		}
@@ -151,7 +158,7 @@ func load(ref, baseDir string, seen map[string]bool) (*Theme, error) {
 	return t, nil
 }
 
-func locate(ref, baseDir string) (fs.FS, string, error) {
+func locate(ref, baseDir, root string) (fs.FS, string, error) {
 	if !strings.ContainsAny(ref, `/\`) && !strings.HasPrefix(ref, ".") {
 		sub, err := fs.Sub(builtinFS, "builtin/"+ref)
 		if err == nil {
@@ -160,9 +167,9 @@ func locate(ref, baseDir string) (fs.FS, string, error) {
 			}
 		}
 	}
-	dir := ref
-	if !filepath.IsAbs(dir) {
-		dir = filepath.Join(baseDir, dir)
+	dir, err := safepath.Resolve(root, baseDir, ref)
+	if err != nil {
+		return nil, "", err
 	}
 	if st, err := os.Stat(dir); err == nil && st.IsDir() {
 		return os.DirFS(dir), dir, nil

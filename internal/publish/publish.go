@@ -47,7 +47,10 @@ func Build(files map[string][]byte, entry string) (*Result, error) {
 		if err != nil {
 			return nil, err
 		}
-		p := filepath.Join(dir, filepath.FromSlash(clean))
+		p := filepath.Clean(filepath.Join(dir, filepath.FromSlash(clean)))
+		if !strings.HasPrefix(p, dir+string(os.PathSeparator)) {
+			return nil, fmt.Errorf("unsafe path %q", name)
+		}
 		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
 			return nil, err
 		}
@@ -61,7 +64,7 @@ func Build(files map[string][]byte, entry string) (*Result, error) {
 		return nil, err
 	}
 	base := filepath.Dir(entryPath)
-	issues := lint.Check(d, base)
+	issues := lint.CheckIn(d, base, dir)
 	if lint.HasErrors(issues) {
 		var msgs []string
 		for _, i := range issues {
@@ -71,7 +74,7 @@ func Build(files map[string][]byte, entry string) (*Result, error) {
 		}
 		return nil, fmt.Errorf("lint errors:\n%s", strings.Join(msgs, "\n"))
 	}
-	res, err := render.Build(d, render.Options{BaseDir: base})
+	res, err := render.Build(d, render.Options{BaseDir: base, Root: dir})
 	if err != nil {
 		return nil, err
 	}

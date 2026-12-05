@@ -1,0 +1,173 @@
+// Plays the whole Peitho review loop against a real server and captures the
+// screenshots and data used by the website and the explainer video.
+//
+//   go build -o /tmp/peitho ./cmd/peitho
+//   node site/scripts/capture.mjs /tmp/peitho
+//
+// Writes site/assets/shots/*.jpg and site/assets/shots/loop.json.
+import { spawn, execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, '..', '..');
+// Playwright comes from the e2e suite: cd e2e && npm ci
+const { chromium } = createRequire(join(root, 'e2e', 'package.json'))('@playwright/test');
+const out = join(root, 'site', 'assets', 'shots');
+mkdirSync(out, { recursive: true });
+const peitho = resolve(process.argv[2] ?? 'peitho');
+const base = 'http://127.0.0.1:8820';
+const work = mkdtempSync(join(tmpdir(), 'peitho-site-'));
+
+// A webhook receiver, as Slack or Google Chat would be.
+const hooks = [];
+const sink = createServer((req, res) => {
+  let b = '';
+  req.on('data', (c) => (b += c));
+  req.on('end', () => {
+    hooks.push(JSON.parse(b));
+    res.statusCode = 204;
+    res.end();
+  });
+});
+await new Promise((ok) => sink.listen(8821, '127.0.0.1', ok));
+
+const server = spawn(peitho, ['serve', '--addr', '127.0.0.1:8820', '--data', join(work, 'data')], {
+  env: { ...process.env, PEITHO_WEBHOOKS: 'http://127.0.0.1:8821/hook' },
+  stdio: 'inherit',
+});
+for (let i = 0; ; i++) {
+  try {
+    if ((await fetch(base + '/healthz')).ok) break;
+  } catch {}
+  if (i > 100) throw new Error('server did not start');
+  await new Promise((r) => setTimeout(r, 100));
+}
+
+// 1. The agent wrote the deck; it is published.
+const deckDir = join(work, 'demo');
+mkdirSync(deckDir);
+const v1 = readFileSync(join(root, 'examples', 'demo', 'slides.md'), 'utf8');
+writeFileSync(join(deckDir, 'slides.md'), v1);
+const publishOut = execFileSync(peitho, ['publish', '--server', base, '--new', '-m', 'First draft'], { cwd: deckDir }).toString();
+
+const api = `${base}/api/decks/1`;
+const post = async (path, body) => {
+  const r = await fetch(api + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(`${path}: ${r.status} ${await r.text()}`);
+  return r.json();
+};
+
+// 2. Reviewers comment and edit on the rendered deck.
+const c1 = await post('/comments', { version: 1, slide: 'chiffre', sid: 'chiffre.h1', quote: '3', body: 'A big "3" alone says nothing. Name the three levers under it: ethos, pathos, logos.', author: 'Sophie Laurent' });
+const c2 = await post('/comments', { version: 1, slide: 'fin', sid: 'fin.h1', quote: 'Merci !', body: 'Add the repository link here so people can try it after the talk.', author: 'Karim Benali' });
+const e1 = await post('/edits', {
+  version: 1, slide: 'cover', sid: 'cover.p1',
+  before: 'La déesse grecque de la persuasion, et pourquoi elle donne son nom à un outil de slides',
+  after: 'La déesse grecque de la persuasion, et l’outil de slides qui porte son nom',
+  author: 'Sophie Laurent',
+});
+
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+const page = await ctx.newPage();
+await ctx.addInitScript(() => localStorage.setItem('peitho.reviewer', 'Marco'));
+const shot = (name) => page.screenshot({ path: join(out, name + '.jpg'), type: 'jpeg', quality: 82 });
+const open = async (hash) => {
+  await page.goto('about:blank');
+  await page.goto(`${base}/d/1${hash}`);
+  await page.locator('body[data-pt-ready="true"]').waitFor();
+  await page.waitForTimeout(400);
+};
+
+// The same Markdown in each built-in theme, as a single offline HTML file.
+for (const theme of ['agora', 'nyx', 'fresco']) {
+  const file = join(work, `demo-${theme}.html`);
+  execFileSync(peitho, ['build', join(deckDir, 'slides.md'), '--theme', theme, '-o', file]);
+  for (const [name, n] of [['cover', 1], ['rhetorique', 4]]) {
+    await page.goto('about:blank');
+    await page.goto(`file://${file}#/${n}`);
+    await page.locator('body[data-pt-ready="true"]').waitFor();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(out, `theme-${theme}-${name}.jpg`), type: 'jpeg', quality: 80 });
+  }
+}
+
+await page.goto(base + '/');
+await page.waitForTimeout(300);
+await page.screenshot({ path: join(out, 'dashboard.jpg'), type: 'jpeg', quality: 82, clip: { x: 0, y: 0, width: 1440, height: 260 } });
+for (const [name, n] of [['slide-cover', 1], ['slide-rhetorique', 4], ['slide-chiffre-v1', 5], ['slide-boucle', 7]]) {
+  await open(`#/${n}`);
+  await shot(name);
+}
+await open('#/5');
+const crop = { x: 40, y: 190, width: 900, height: 500 }; // the part of the slide the review changes
+await page.screenshot({ path: join(out, 'compare-v1.jpg'), type: 'jpeg', quality: 85, clip: crop });
+await open('#/5');
+await page.keyboard.press('c');
+await page.waitForTimeout(500);
+await shot('review-v1');
+await open('#/1');
+await page.keyboard.press('c');
+await page.waitForTimeout(500);
+await shot('review-edit');
+
+// 3. "Fix deck 1": the agent works through MCP, like Claude Code would.
+let session = '';
+let rpcId = 0;
+const mcp = async (method, params) => {
+  const r = await fetch(base + '/mcp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...(session && { 'Mcp-Session-Id': session }) },
+    body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcId, method, params }),
+  });
+  session = r.headers.get('mcp-session-id') ?? session;
+  const text = await r.text();
+  const data = text.includes('data:') ? text.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5)).join('') : text;
+  const msg = JSON.parse(data);
+  if (msg.error) throw new Error(JSON.stringify(msg.error));
+  return msg.result;
+};
+const tool = async (name, args) => {
+  const res = await mcp('tools/call', { name, arguments: args });
+  if (res.isError) throw new Error(`${name}: ${JSON.stringify(res.content)}`);
+  return res.structuredContent ?? res.content;
+};
+await mcp('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'site-capture', version: '1' } });
+await fetch(base + '/mcp', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'Mcp-Session-Id': session }, body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) });
+const feedback = await tool('get_feedback', { deck: 1 });
+
+const v2 = v1
+  .replace('La déesse grecque de la persuasion, et pourquoi elle donne son nom à un outil de slides', 'La déesse grecque de la persuasion, et l’outil de slides qui porte son nom')
+  .replace('leviers, un seul objectif : convaincre', '**Ethos · Pathos · Logos**\n\nleviers, un seul objectif : convaincre')
+  .replace('Appuyez sur **C** pour ouvrir la revue et laisser un commentaire', 'Appuyez sur **C** pour ouvrir la revue et laisser un commentaire\n\n**github.com/mmornati/peitho**');
+const agent = 'Claude for Marco';
+await tool('publish_deck', { deck: 1, markdown: v2, message: 'Apply review: name the three levers, add the repo link, reword the cover', author: agent });
+await tool('resolve_comment', { deck: 1, comment: c1.id, reply: 'Done in v2: "Ethos · Pathos · Logos" now sits under the 3.', author: agent });
+await tool('resolve_comment', { deck: 1, comment: c2.id, reply: 'Done in v2: the repository link is on the closing slide.', author: agent });
+await tool('set_edit_status', { deck: 1, edit: e1.id, status: 'applied', note: 'Applied as written.' });
+
+// 4. Version 2 is live for everyone.
+await open('#/5');
+await shot('slide-chiffre-v2');
+await page.screenshot({ path: join(out, 'compare-v2.jpg'), type: 'jpeg', quality: 85, clip: crop });
+await page.keyboard.press('c');
+await page.waitForTimeout(500);
+await shot('review-v2');
+await open('#/8');
+await shot('slide-fin-v2');
+await page.goto(base + '/');
+await page.waitForTimeout(300);
+await page.screenshot({ path: join(out, 'dashboard-v2.jpg'), type: 'jpeg', quality: 82, clip: { x: 0, y: 0, width: 1440, height: 260 } });
+
+await new Promise((r) => setTimeout(r, 1500)); // webhooks are sent in the background
+writeFileSync(join(out, 'loop.json'), JSON.stringify({ publish: publishOut.trim(), feedback, hooks }, null, 2) + '\n');
+
+await browser.close();
+server.kill();
+sink.close();
+console.log(`captured ${hooks.length} webhook events into ${out}`);

@@ -10,7 +10,9 @@ Peitho turns a Markdown file into a **single, self-contained HTML presentation**
 
 > Peitho is the Greek goddess of persuasion and eloquence, which is what a good deck is for.
 
-**Status:** early development. The format, the CLI, the themes, the review server and the MCP server work today; authentication comes next, see the [roadmap](ROADMAP.md).
+**Status:** early development, v0.3. The format, the CLI, the themes, the review server, the MCP server, SSO sign-in and roles, notifications, Docker and PostgreSQL work today; see the [roadmap](ROADMAP.md).
+
+**Website:** [mmornati.github.io/peitho](https://mmornati.github.io/peitho/), with a [two-minute video](https://mmornati.github.io/peitho/video/) and the [documentation](https://mmornati.github.io/peitho/docs/).
 
 ## Quick start
 

@@ -1,0 +1,65 @@
+{
+  "duration": 108.423,
+  "scenes": [
+    {
+      "id": "hook",
+      "start": 0.8,
+      "end": 5.343
+    },
+    {
+      "id": "pain",
+      "start": 5.943,
+      "end": 16.826
+    },
+    {
+      "id": "meet",
+      "start": 17.426,
+      "end": 25.499
+    },
+    {
+      "id": "write",
+      "start": 26.099,
+      "end": 36.616
+    },
+    {
+      "id": "publish",
+      "start": 37.216,
+      "end": 43.018
+    },
+    {
+      "id": "review",
+      "start": 43.618,
+      "end": 57.131
+    },
+    {
+      "id": "ask",
+      "start": 57.731,
+      "end": 65.421
+    },
+    {
+      "id": "fix",
+      "start": 66.02,
+      "end": 72.367
+    },
+    {
+      "id": "live",
+      "start": 72.967,
+      "end": 79.88
+    },
+    {
+      "id": "notify",
+      "start": 80.48,
+      "end": 85.299
+    },
+    {
+      "id": "team",
+      "start": 85.899,
+      "end": 98.565
+    },
+    {
+      "id": "outro",
+      "start": 99.165,
+      "end": 106.323
+    }
+  ]
+}

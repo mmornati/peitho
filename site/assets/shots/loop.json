@@ -1,0 +1,174 @@
+{
+  "publish": "published deck 1 version 1: http://127.0.0.1:8820/d/1",
+  "feedback": {
+    "deck": 1,
+    "entry": "slides.md",
+    "latestVersion": 1,
+    "next": "Change the source, publish (publish_deck or `peitho publish`), then resolve_comment each addressed comment and set_edit_status each edit.",
+    "openComments": 2,
+    "pendingEdits": 1,
+    "slides": [
+      {
+        "comments": [],
+        "edits": [
+          {
+            "after": "La déesse grecque de la persuasion, et l’outil de slides qui porte son nom",
+            "author": "Sophie Laurent",
+            "before": "La déesse grecque de la persuasion, et pourquoi elle donne son nom à un outil de slides",
+            "createdAt": "2026-12-05T08:55:01Z",
+            "id": 1,
+            "sid": "cover.p1",
+            "slide": "cover",
+            "status": "pending",
+            "version": 1
+          }
+        ],
+        "index": 0,
+        "line": 8,
+        "markdown": "# Peitho\n\nLa déesse grecque de la persuasion, et pourquoi elle donne son nom à un outil de slides",
+        "slide": "cover"
+      },
+      {
+        "comments": [
+          {
+            "author": "Sophie Laurent",
+            "body": "A big \"3\" alone says nothing. Name the three levers under it: ethos, pathos, logos.",
+            "createdAt": "2026-12-05T08:55:01Z",
+            "id": 1,
+            "quote": "3",
+            "replies": [],
+            "sid": "chiffre.h1",
+            "slide": "chiffre",
+            "status": "open",
+            "version": 1
+          }
+        ],
+        "edits": [],
+        "index": 4,
+        "line": 58,
+        "markdown": "# 3\n\nleviers, un seul objectif : convaincre",
+        "slide": "chiffre"
+      },
+      {
+        "comments": [
+          {
+            "author": "Karim Benali",
+            "body": "Add the repository link here so people can try it after the talk.",
+            "createdAt": "2026-12-05T08:55:01Z",
+            "id": 2,
+            "quote": "Merci !",
+            "replies": [],
+            "sid": "fin.h1",
+            "slide": "fin",
+            "status": "open",
+            "version": 1
+          }
+        ],
+        "edits": [],
+        "index": 7,
+        "line": 87,
+        "markdown": "## Merci !\n\nAppuyez sur **C** pour ouvrir la revue et laisser un commentaire",
+        "slide": "fin"
+      }
+    ],
+    "title": "Peitho, déesse de la persuasion",
+    "url": "http://127.0.0.1:8820/d/1"
+  },
+  "hooks": [
+    {
+      "kind": "version",
+      "deckId": 1,
+      "deckTitle": "Peitho, déesse de la persuasion",
+      "url": "http://127.0.0.1:8820/d/1",
+      "version": 1,
+      "author": "",
+      "body": "First draft",
+      "time": "2026-12-05T08:55:01.866161064Z"
+    },
+    {
+      "kind": "comment",
+      "deckId": 1,
+      "deckTitle": "Peitho, déesse de la persuasion",
+      "url": "http://127.0.0.1:8820/d/1",
+      "version": 1,
+      "commentId": 1,
+      "slide": "chiffre",
+      "author": "Sophie Laurent",
+      "body": "A big \"3\" alone says nothing. Name the three levers under it: ethos, pathos, logos.",
+      "time": "2026-12-05T08:55:01.879890053Z"
+    },
+    {
+      "kind": "comment",
+      "deckId": 1,
+      "deckTitle": "Peitho, déesse de la persuasion",
+      "url": "http://127.0.0.1:8820/d/1",
+      "version": 1,
+      "commentId": 2,
+      "slide": "fin",
+      "author": "Karim Benali",
+      "body": "Add the repository link here so people can try it after the talk.",
+      "time": "2026-12-05T08:55:01.889357024Z"
+    },
+    {
+      "kind": "version",
+      "deckId": 1,
+      "deckTitle": "Peitho, déesse de la persuasion",
+      "url": "http://127.0.0.1:8820/d/1",
+      "version": 2,
+      "author": "Claude for Marco",
+      "agent": true,
+      "body": "Apply review: name the three levers, add the repo link, reword the cover",
+      "time": "2026-12-05T08:55:11.171125298Z"
+    },
+    {
+      "kind": "reply",
+      "deckId": 1,
+      "deckTitle": "Peitho, déesse de la persuasion",
+      "url": "http://127.0.0.1:8820/d/1",
+      "commentId": 1,
+      "slide": "chiffre",
+      "author": "Claude for Marco",
+      "agent": true,
+      "body": "Done in v2: \"Ethos · Pathos · Logos\" now sits under the 3.",
+      "time": "2026-12-05T08:55:11.175114875Z"
+    },
+    {
+      "kind": "status",
+      "deckId": 1,
+      "deckTitle": "Peitho, déesse de la persuasion",
+      "url": "http://127.0.0.1:8820/d/1",
+      "version": 2,
+      "commentId": 1,
+      "slide": "chiffre",
+      "author": "Claude for Marco",
+      "agent": true,
+      "status": "resolved",
+      "time": "2026-12-05T08:55:11.175541527Z"
+    },
+    {
+      "kind": "reply",
+      "deckId": 1,
+      "deckTitle": "Peitho, déesse de la persuasion",
+      "url": "http://127.0.0.1:8820/d/1",
+      "commentId": 2,
+      "slide": "fin",
+      "author": "Claude for Marco",
+      "agent": true,
+      "body": "Done in v2: the repository link is on the closing slide.",
+      "time": "2026-12-05T08:55:11.180010174Z"
+    },
+    {
+      "kind": "status",
+      "deckId": 1,
+      "deckTitle": "Peitho, déesse de la persuasion",
+      "url": "http://127.0.0.1:8820/d/1",
+      "version": 2,
+      "commentId": 2,
+      "slide": "fin",
+      "author": "Claude for Marco",
+      "agent": true,
+      "status": "resolved",
+      "time": "2026-12-05T08:55:11.180648269Z"
+    }
+  ]
+}

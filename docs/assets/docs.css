@@ -1,0 +1,19 @@
+/* Peitho colors for Material for MkDocs */
+:root, [data-md-color-scheme="default"] {
+  --md-primary-fg-color: #c2410c;
+  --md-primary-fg-color--light: #e8a33d;
+  --md-primary-fg-color--dark: #9a330a;
+  --md-accent-fg-color: #e8a33d;
+  --md-default-bg-color: #fbf7f1;
+  --md-typeset-a-color: #c2410c;
+}
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #c2410c;
+  --md-accent-fg-color: #e8a33d;
+  --md-default-bg-color: #15100d;
+  --md-typeset-a-color: #f0b35a;
+}
+.md-typeset h1, .md-typeset h2, .md-typeset h3, .md-header__topic {
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+}
+.md-typeset h1 { font-weight: 600; }

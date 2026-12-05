@@ -77,6 +77,10 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 	clientID := fs.String("oidc-client-id", env("PEITHO_OIDC_CLIENT_ID"), "OIDC client id")
 	clientSecret := fs.String("oidc-client-secret", "", "OIDC client secret (prefer $PEITHO_OIDC_CLIENT_SECRET)")
 	samlMeta := fs.String("saml-metadata", env("PEITHO_SAML_METADATA"), "SAML 2.0 identity provider metadata (URL or file): turns on SAML sign-in instead of OIDC")
+	ghID := fs.String("github-client-id", env("PEITHO_GITHUB_CLIENT_ID"), "client id of a GitHub OAuth App: turns on sign-in with GitHub (needs --allowed-emails or --allowed-domains)")
+	ghSecret := fs.String("github-client-secret", "", "client secret of the GitHub OAuth App (prefer $PEITHO_GITHUB_CLIENT_SECRET)")
+	ghURL := fs.String("github-url", env("PEITHO_GITHUB_URL"), "GitHub Enterprise Server URL (default https://github.com)")
+	ghAPI := fs.String("github-api-url", env("PEITHO_GITHUB_API_URL"), "GitHub API URL (default https://api.github.com; GitHub Enterprise Server: <url>/api/v3)")
 	samlEntity := fs.String("saml-entity-id", env("PEITHO_SAML_ENTITY_ID"), "SAML entity ID of this server (default: <url>/auth/saml/metadata)")
 	samlCert := fs.String("saml-cert", env("PEITHO_SAML_CERT"), "PEM certificate of this server for SAML (default: a self-signed one kept with the data)")
 	samlKey := fs.String("saml-key", env("PEITHO_SAML_KEY"), "PEM private key matching --saml-cert")
@@ -123,10 +127,10 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 	host, _, _ := net.SplitHostPort(ln.Addr().String())
 	ip := net.ParseIP(host)
 	exposed := ip == nil || !ip.IsLoopback()
-	sso := *issuer != "" || *samlMeta != ""
+	sso := *issuer != "" || *samlMeta != "" || *ghID != ""
 	if exposed && !sso && !*insecure {
 		_ = ln.Close()
-		return usageError("refusing to listen on " + ln.Addr().String() + " without sign-in: set --oidc-issuer or --saml-metadata (see docs/auth.md), or pass --insecure-no-auth")
+		return usageError("refusing to listen on " + ln.Addr().String() + " without sign-in: set --oidc-issuer, --saml-metadata or --github-client-id (see docs/auth.md), or pass --insecure-no-auth")
 	}
 
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
@@ -154,7 +158,7 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 	}
 	if smtpServer != "" {
 		if !sso {
-			logger.Warn("email notifications need sign-in (--oidc-issuer or --saml-metadata): nobody has an address without it")
+			logger.Warn("email notifications need sign-in (--oidc-issuer, --saml-metadata or --github-client-id): nobody has an address without it")
 		}
 		from := *emailFrom
 		if from == "" {
@@ -183,7 +187,12 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 		if secret == "" {
 			secret = os.Getenv("PEITHO_OIDC_CLIENT_SECRET")
 		}
+		ghSec := *ghSecret
+		if ghSec == "" {
+			ghSec = os.Getenv("PEITHO_GITHUB_CLIENT_SECRET")
+		}
 		a, err = auth.New(context.Background(), auth.Config{
+			GitHubClientID: *ghID, GitHubClientSecret: ghSec, GitHubURL: *ghURL, GitHubAPIURL: *ghAPI,
 			BaseURL: base, Issuer: *issuer, ClientID: *clientID, ClientSecret: secret,
 			SAMLMetadata: *samlMeta, SAMLEntityID: *samlEntity, SAMLCert: *samlCert, SAMLKey: *samlKey,
 			AllowedDomains: splitList(*domains), AllowedEmails: splitList(*emails), Admins: splitList(*admins),

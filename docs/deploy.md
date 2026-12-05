@@ -13,7 +13,7 @@ docker run -d --name peitho -p 8790:8790 -v peitho-data:/data \
   ghcr.io/mmornati/peitho:latest
 ```
 
-The image is distroless and runs as a non-root user. Data (decks, versions, comments, tokens) lives in the `/data` volume. Settings are environment variables (see [auth.md](auth.md) for the sign-in ones; for SAML, set `PEITHO_SAML_METADATA` instead of the `PEITHO_OIDC_*` variables):
+The image is distroless and runs as a non-root user. Data (decks, versions, comments, tokens) lives in the `/data` volume. Settings are environment variables (see [auth.md](auth.md) for the sign-in ones; for SAML, set `PEITHO_SAML_METADATA` instead of the `PEITHO_OIDC_*` variables; for GitHub, `PEITHO_GITHUB_CLIENT_ID` and `PEITHO_GITHUB_CLIENT_SECRET`):
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -47,6 +47,22 @@ PEITHO_HOST=slides.example.com docker compose up -d
 ```
 
 Use `https://slides.example.com/auth/callback` as the redirect URI of the OAuth client.
+
+## Coolify (or any Docker platform)
+
+On [Coolify](https://coolify.io), create a resource from the Docker image `ghcr.io/mmornati/peitho:latest`, port `8790`, with a domain (Coolify's proxy handles HTTPS) and a persistent volume mounted on `/data`. Add the variables, for example with GitHub sign-in:
+
+```sh
+PEITHO_URL=https://slides.example.com
+PEITHO_GITHUB_CLIENT_ID=Ov23li...
+PEITHO_GITHUB_CLIENT_SECRET=...            # mark it as a secret
+PEITHO_ALLOWED_EMAILS=you@example.com,reviewer@example.org
+PEITHO_ADMINS=you@example.com
+```
+
+The callback URL of the GitHub OAuth App is `https://slides.example.com/auth/callback`. To keep data in PostgreSQL instead of the volume, add a PostgreSQL resource and set `PEITHO_DATABASE_URL`.
+
+Publishing from a repository's CI: create a token once with `peitho login --server https://slides.example.com` (it is in `~/.config/peitho/credentials.json`, valid 90 days), store it as the `PEITHO_TOKEN` secret, and run `peitho publish slides.md --server https://slides.example.com` in the workflow.
 
 ## Without Docker
 

@@ -42,6 +42,14 @@ type Config struct {
 	// SAMLCert and SAMLKey are PEM files of the key pair of this server.
 	// Empty: a key pair created on first use and kept in Blobs.
 	SAMLCert, SAMLKey string
+	// GitHubClientID and GitHubClientSecret turn on sign-in with GitHub (an
+	// OAuth App): people sign in with their GitHub account, known by its
+	// primary verified email. GitHub does not speak OpenID Connect, hence
+	// its own mode. GitHub sign-in needs AllowedEmails or AllowedDomains.
+	GitHubClientID, GitHubClientSecret string
+	// GitHubURL and GitHubAPIURL default to github.com; set them for GitHub
+	// Enterprise Server (https://github.example.com, .../api/v3) or tests.
+	GitHubURL, GitHubAPIURL string
 	// AllowedDomains restricts sign-in to these email domains (example.com).
 	AllowedDomains []string
 	// AllowedEmails lets these addresses in, whatever their domain.
@@ -75,6 +83,7 @@ type Auth struct {
 	oauth    oauth2.Config
 	verifier *oidc.IDTokenVerifier
 	saml     *samlSP
+	github   *githubSP
 	tokens   *tokenStore
 	log      *slog.Logger
 
@@ -89,10 +98,22 @@ var consentTmpl = template.Must(template.New("consent").Parse(consentSrc))
 
 // New discovers the provider and prepares the service.
 func New(ctx context.Context, cfg Config) (*Auth, error) {
+	modes := 0
+	for _, on := range []bool{cfg.Issuer != "", cfg.SAMLMetadata != "", cfg.GitHubClientID != ""} {
+		if on {
+			modes++
+		}
+	}
+	github := cfg.GitHubClientID != ""
 	switch {
-	case cfg.SAMLMetadata != "" && cfg.Issuer != "":
-		return nil, errors.New("choose OIDC or SAML sign-in, not both")
-	case cfg.SAMLMetadata == "" && (cfg.Issuer == "" || cfg.ClientID == ""):
+	case modes > 1:
+		return nil, errors.New("choose one sign-in: OIDC, SAML or GitHub")
+	case github && cfg.GitHubClientSecret == "":
+		return nil, errors.New("GitHub sign-in needs the client secret of the OAuth App")
+	case github && len(cfg.AllowedDomains) == 0 && len(cfg.AllowedEmails) == 0 && len(cfg.Admins) == 0:
+		// Anyone has a GitHub account.
+		return nil, errors.New("GitHub sign-in needs --allowed-emails or --allowed-domains: otherwise anyone with a GitHub account could sign in")
+	case cfg.SAMLMetadata == "" && !github && (cfg.Issuer == "" || cfg.ClientID == ""):
 		return nil, errors.New("OIDC needs an issuer and a client id")
 	case cfg.BaseURL == "":
 		return nil, errors.New("sign-in needs the public URL of the server (--url)")
@@ -115,6 +136,8 @@ func New(ctx context.Context, cfg Config) (*Auth, error) {
 		if a.saml, err = newSAML(ctx, a); err != nil {
 			return nil, err
 		}
+	} else if github {
+		a.setupGitHub()
 	} else if err := a.discoverOIDC(ctx); err != nil {
 		return nil, err
 	}
@@ -262,6 +285,14 @@ func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.setCookie(w, loginCookie, v, loginTTL)
+	if a.github != nil {
+		opts := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(p.Verifier), oauth2.SetAuthURLParam("allow_signup", "false")}
+		if hint := r.URL.Query().Get("login_hint"); hint != "" {
+			opts = append(opts, oauth2.SetAuthURLParam("login", hint)) // suggests an account
+		}
+		http.Redirect(w, r, a.oauth.AuthCodeURL(p.State, opts...), http.StatusFound) //nolint:gosec // G710: the configured GitHub
+		return
+	}
 	opts := []oauth2.AuthCodeOption{oidc.Nonce(p.Nonce), oauth2.S256ChallengeOption(p.Verifier)}
 	if hint := r.URL.Query().Get("login_hint"); hint != "" {
 		opts = append(opts, oauth2.SetAuthURLParam("login_hint", hint))
@@ -298,6 +329,16 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.log.Warn("oidc code exchange failed", "err", err)
 		a.page(w, http.StatusBadGateway, "Sign-in failed", "The identity provider refused the sign-in.", "/auth/login")
+		return
+	}
+	if a.github != nil {
+		email, name, err := a.github.identity(ctx, tok)
+		if err != nil {
+			a.log.Warn("github sign-in failed", "err", err)
+			a.page(w, http.StatusForbidden, "Sign-in failed", err.Error(), "/auth/login")
+			return
+		}
+		a.signIn(w, r, email, name, p.Next)
 		return
 	}
 	rawID, _ := tok.Extra("id_token").(string)

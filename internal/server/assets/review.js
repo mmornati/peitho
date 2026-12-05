@@ -5,8 +5,13 @@
   var cfg = window.PEITHO_REVIEW;
   if (!cfg || !window.peitho) return;
 
-  var state = { on: false, all: false, comments: [], edits: [], sig: "" };
+  var state = { on: false, all: false, comments: [], edits: [], sig: "", sharing: false };
   var nameKey = "peitho.reviewer";
+  // Without sign-in (cfg.auth false) everyone may do everything.
+  var ROLES = { none: 0, viewer: 1, commenter: 2, editor: 3, owner: 4 };
+  var role = cfg.auth ? (ROLES[cfg.role] || 0) : ROLES.owner;
+  var canComment = role >= ROLES.commenter;
+  var isOwner = role >= ROLES.owner;
 
   function el(tag, attrs, children) {
     var e = document.createElement(tag);
@@ -19,7 +24,10 @@
     return e;
   }
 
-  function me() { return (localStorage.getItem(nameKey) || "").trim() || "Anonymous"; }
+  function me() {
+    if (cfg.user) return cfg.user.name || cfg.user.email;
+    return (localStorage.getItem(nameKey) || "").trim() || "Anonymous";
+  }
 
   function api(method, path, body) {
     return fetch(cfg.api + path, {
@@ -59,13 +67,20 @@
   nameInput.addEventListener("change", function () { localStorage.setItem(nameKey, nameInput.value.trim()); });
   var scopeBtn = el("button", { type: "button", class: "prv-scope", "data-prv": "scope", onclick: function () { state.all = !state.all; renderPanel(); } });
   var list = el("div", { class: "prv-list", "data-prv": "list" });
+  var shareBox = el("div", { class: "prv-share", "data-prv": "share-box", hidden: "hidden" });
+  var shareBtn = isOwner && cfg.auth ? el("button", { type: "button", class: "prv-share-btn", "data-prv": "share", onclick: function () { toggleSharing(); } }, ["Share"]) : null;
+  var who = cfg.user ? el("div", { class: "prv-who", "data-prv": "who" }, [
+    el("span", { text: cfg.user.email }), el("span", { class: "prv-tag", text: cfg.role })
+  ]) : null;
   var panel = el("aside", { class: "prv-panel", "aria-label": "Review" }, [
     el("div", { class: "prv-head" }, [
       el("strong", { text: cfg.title || "Review" }),
+      shareBtn,
       el("button", { type: "button", class: "prv-close", "aria-label": "Close review", onclick: function () { setOn(false); } }, ["×"])
     ]),
-    el("div", { class: "prv-help", text: "Click any element of the slide to comment on it or edit its text." }),
-    nameInput,
+    el("div", { class: "prv-help", text: canComment ? "Click any element of the slide to comment on it or edit its text." : "You can read this deck and its comments. Ask the owner for commenter access to take part." }),
+    cfg.auth ? who : nameInput,
+    shareBox,
     scopeBtn,
     list
   ]);
@@ -155,6 +170,7 @@
     var t = e.target.closest(".pt-slide.is-active [data-sid]");
     if (!t) { if (!(pop && pop.editing)) closePop(); return; }
     if (pop && pop.editing && pop.target.contains(t)) return;
+    if (!canComment) return;
     // Prefer the block wrapper unless an image was clicked.
     if (t.tagName !== "IMG") t = t.closest(".pt-b") || t;
     e.preventDefault();
@@ -209,8 +225,10 @@
     resolve.addEventListener("click", function () {
       api("POST", "/comments/" + c.id + "/status", { status: c.status === "resolved" ? "open" : "resolved", by: me() }).then(function () { refresh(true); });
     });
-    card.appendChild(replyInput);
-    card.appendChild(el("div", { class: "prv-actions" }, [send, resolve]));
+    if (canComment) {
+      card.appendChild(replyInput);
+      card.appendChild(el("div", { class: "prv-actions" }, [send, resolve]));
+    }
     return card;
   }
 
@@ -278,6 +296,59 @@
       state.edits = res[1];
       renderPanel();
     }).catch(function () { /* server unreachable: keep the last state */ });
+  }
+
+  // ---- sharing (owner only)
+  function toggleSharing() {
+    state.sharing = !state.sharing;
+    if (!state.sharing) { shareBox.hidden = true; return; }
+    shareBox.hidden = false;
+    shareBox.textContent = "Loading…";
+    api("GET", "/sharing").then(function (sh) { renderSharing(sh); }).catch(function (e) { shareBox.textContent = e.message; });
+  }
+
+  function roleSelect(value, withNone) {
+    var s = el("select", { class: "prv-role" });
+    (withNone ? [["", "Only people added"]] : []).concat([["viewer", "Viewer"], ["commenter", "Commenter"], ["editor", "Editor"]]).forEach(function (o) {
+      var opt = el("option", { value: o[0], text: withNone && o[0] ? "Everyone signed in: " + o[1].toLowerCase() : o[1] });
+      if (o[0] === value) opt.selected = true;
+      s.appendChild(opt);
+    });
+    return s;
+  }
+
+  function renderSharing(sh, message) {
+    shareBox.innerHTML = "";
+    var members = sh.members || {};
+    var status = el("div", { class: "prv-status", "data-prv": "share-status", text: message || "" });
+    function save() {
+      var link = linkSel.value;
+      api("PUT", "/sharing", { members: members, linkAccess: link }).then(function (out) {
+        renderSharing(out, "Saved.");
+      }).catch(function (e) { status.textContent = e.message; });
+    }
+    var linkSel = roleSelect(sh.linkAccess || "", true);
+    linkSel.setAttribute("data-prv", "link-access");
+    linkSel.addEventListener("change", save);
+    shareBox.appendChild(el("div", { class: "prv-share-title", text: "Who can open this deck" }));
+    shareBox.appendChild(linkSel);
+    shareBox.appendChild(el("div", { class: "prv-member" }, [el("span", { text: sh.owner || "" }), el("span", { class: "prv-tag", text: "owner" })]));
+    Object.keys(members).sort().forEach(function (email) {
+      var sel = roleSelect(members[email], false);
+      sel.addEventListener("change", function () { members[email] = sel.value; save(); });
+      var rm = el("button", { type: "button", class: "prv-link", "aria-label": "Remove " + email, onclick: function () { delete members[email]; save(); } }, ["Remove"]);
+      shareBox.appendChild(el("div", { class: "prv-member", "data-member": email }, [el("span", { text: email }), sel, rm]));
+    });
+    var email = el("input", { type: "email", class: "prv-name", placeholder: "name@example.com", "aria-label": "Email to add", "data-prv": "share-email" });
+    var newRole = roleSelect("commenter", false);
+    var add = el("button", { type: "button", "data-prv": "share-add", onclick: function () {
+      var v = email.value.trim().toLowerCase();
+      if (!v || v.indexOf("@") < 1) { status.textContent = "Enter an email address."; return; }
+      members[v] = newRole.value;
+      save();
+    } }, ["Add"]);
+    shareBox.appendChild(el("div", { class: "prv-member prv-add" }, [email, newRole, add]));
+    shareBox.appendChild(status);
   }
 
   window.peitho.onChange(function () { closePop(); renderPanel(); });

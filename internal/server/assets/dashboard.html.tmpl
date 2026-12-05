@@ -9,6 +9,9 @@ body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 
 header { background: #111827; color: #fff; padding: 18px 32px; display: flex; align-items: baseline; gap: 14px; }
 header h1 { margin: 0; font-size: 20px; }
 header span { color: #9ca3af; font-size: 13px; }
+header .me { margin-left: auto; display: flex; gap: 12px; align-items: baseline; color: #d1d5db; font-size: 14px; }
+header .me button { font: inherit; font-size: 13px; background: transparent; color: #9ca3af; border: 1px solid #374151; border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+.role { font-size: 12px; color: #6b7280; }
 main { max-width: 980px; margin: 28px auto; padding: 0 24px; }
 table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 10px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
 th, td { text-align: left; padding: 12px 16px; border-bottom: 1px solid #eef0f3; }
@@ -24,16 +27,19 @@ pre { background: #111827; color: #e5e7eb; padding: 14px 16px; border-radius: 8p
 </style>
 </head>
 <body>
-<header><h1>Peitho</h1><span>review server</span></header>
+<header><h1>Peitho</h1><span>review server</span>
+{{- if .User}}<div class="me"><span data-me>{{.User.Email}}</span><form method="post" action="/auth/logout"><button type="submit">Sign out</button></form></div>{{end}}
+</header>
 <main>
-{{- if .}}
+{{- if .Rows}}
 <table>
-<thead><tr><th>#</th><th>Deck</th><th>Theme</th><th>Version</th><th>Updated</th><th>Open comments</th><th>Pending edits</th></tr></thead>
+<thead><tr><th>#</th><th>Deck</th>{{if $.Auth}}<th>Your role</th>{{end}}<th>Theme</th><th>Version</th><th>Updated</th><th>Open comments</th><th>Pending edits</th></tr></thead>
 <tbody>
-{{- range .}}
+{{- range .Rows}}
 <tr data-deck="{{.ID}}">
 <td class="num">{{.ID}}</td>
 <td><a href="/d/{{.ID}}">{{.Title}}</a></td>
+{{- if $.Auth}}<td class="role">{{.Role}}</td>{{end}}
 <td>{{.Theme}}</td>
 <td class="num">v{{.Latest}}</td>
 <td>{{date .UpdatedAt}}</td>
@@ -45,9 +51,10 @@ pre { background: #111827; color: #e5e7eb; padding: 14px 16px; border-radius: 8p
 </table>
 {{- else}}
 <div class="empty">
-<p><strong>No deck published yet.</strong></p>
+<p><strong>{{if .Auth}}No deck shared with you yet.{{else}}No deck published yet.{{end}}</strong></p>
 <pre>peitho new my-talk
-peitho publish my-talk/slides.md</pre>
+{{if .Auth}}peitho login --server URL
+{{end}}peitho publish my-talk/slides.md</pre>
 <p>Agents can also publish through the MCP server at <code>/mcp</code>.</p>
 </div>
 {{- end}}

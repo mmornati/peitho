@@ -19,6 +19,10 @@ import (
 	"syscall"
 	"time"
 
+	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
+
+	"github.com/mmornati/peitho/internal/access"
+	"github.com/mmornati/peitho/internal/auth"
 	"github.com/mmornati/peitho/internal/mcpserver"
 	"github.com/mmornati/peitho/internal/publish"
 	"github.com/mmornati/peitho/internal/render"
@@ -65,7 +69,14 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 	fs := newFlags("serve")
 	addr := fs.String("addr", "127.0.0.1:8790", "listen address")
 	data := fs.String("data", "peitho-data", "data folder")
-	public := fs.String("url", "", "public base URL used in links (default: http://<addr>)")
+	public := fs.String("url", env("PEITHO_URL"), "public base URL used in links and sign-in redirects (default: http://<addr>)")
+	issuer := fs.String("oidc-issuer", env("PEITHO_OIDC_ISSUER"), "OpenID Connect issuer: turns on sign-in (e.g. https://accounts.google.com)")
+	clientID := fs.String("oidc-client-id", env("PEITHO_OIDC_CLIENT_ID"), "OIDC client id")
+	clientSecret := fs.String("oidc-client-secret", "", "OIDC client secret (prefer $PEITHO_OIDC_CLIENT_SECRET)")
+	domains := fs.String("allowed-domains", env("PEITHO_ALLOWED_DOMAINS"), "comma-separated email domains allowed to sign in")
+	emails := fs.String("allowed-emails", env("PEITHO_ALLOWED_EMAILS"), "comma-separated emails allowed to sign in, whatever their domain")
+	admins := fs.String("admins", env("PEITHO_ADMINS"), "comma-separated emails of administrators (see and manage every deck)")
+	insecure := fs.Bool("insecure-no-auth", false, "allow a non-loopback address without sign-in")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return usageError(err.Error())
@@ -85,22 +96,52 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 	if base == "" {
 		base = "http://" + ln.Addr().String()
 	}
+	base = strings.TrimRight(base, "/")
 	host, _, _ := net.SplitHostPort(ln.Addr().String())
 	ip := net.ParseIP(host)
 	exposed := ip == nil || !ip.IsLoopback()
+	if exposed && *issuer == "" && !*insecure {
+		_ = ln.Close()
+		return usageError("refusing to listen on " + ln.Addr().String() + " without sign-in: set --oidc-issuer (see docs/auth.md), or pass --insecure-no-auth")
+	}
 
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
 	svc := &review.Service{Store: st}
-	mcpSrv := mcpserver.New(svc, base, render.Version)
-	srv := server.New(svc, logger, mcpSrv.Handler(exposed))
+	var a *auth.Auth
+	if *issuer != "" {
+		secret := *clientSecret
+		if secret == "" {
+			secret = os.Getenv("PEITHO_OIDC_CLIENT_SECRET")
+		}
+		a, err = auth.New(context.Background(), auth.Config{
+			BaseURL: base, Issuer: *issuer, ClientID: *clientID, ClientSecret: secret,
+			AllowedDomains: splitList(*domains), AllowedEmails: splitList(*emails), Admins: splitList(*admins),
+			DataDir: *data, SessionKey: []byte(os.Getenv("PEITHO_SESSION_KEY")), Log: logger,
+		})
+		if err != nil {
+			_ = ln.Close()
+			return err
+		}
+	}
+	var users func(*mcpauth.TokenInfo) *access.User
+	if a != nil {
+		users = a.UserFromTokenInfo
+	}
+	mcpSrv := mcpserver.New(svc, base, render.Version, users)
+	srv := server.New(svc, logger, mcpSrv.Handler(exposed), a)
 	httpSrv := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
 
 	fmt.Fprintf(stdout, "Peitho review server on %s\n", base)
 	fmt.Fprintf(stdout, "  decks:      %s/\n", base)
 	fmt.Fprintf(stdout, "  MCP server: %s/mcp\n", base)
 	fmt.Fprintf(stdout, "  data:       %s\n", *data)
+	if a != nil {
+		fmt.Fprintf(stdout, "  sign-in:    %s\n", *issuer)
+	}
 	fmt.Fprintf(stdout, "\nConnect Claude Code: claude mcp add --transport http peitho %s/mcp\n", base)
-	if exposed {
+	if a != nil {
+		fmt.Fprintf(stdout, "Connect the CLI:     peitho login --server %s\n", base)
+	} else if exposed {
 		fmt.Fprintln(stdout, "\nWARNING: listening on a non-loopback address without authentication.")
 	}
 
@@ -126,6 +167,18 @@ type publishResponse struct {
 	Version  int      `json:"version"`
 	Warnings []string `json:"warnings"`
 	Error    string   `json:"error"`
+}
+
+func env(name string) string { return os.Getenv(name) }
+
+func splitList(s string) []string {
+	var out []string
+	for _, v := range strings.Split(s, ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func cmdPublish(args []string, stdout io.Writer) error {
@@ -188,12 +241,16 @@ func cmdPublish(args []string, stdout io.Writer) error {
 		return err
 	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())
+	authorize(req, base)
 	client := &http.Client{Timeout: 2 * time.Minute}
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("cannot reach the review server at %s (start it with \"peitho serve\"): %w", base, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return needsLogin(base)
+	}
 	var out publishResponse
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
 		return fmt.Errorf("unexpected response from %s: %s", endpoint, resp.Status)
@@ -235,11 +292,19 @@ func cmdPull(args []string, stdout io.Writer) error {
 		dir = "deck-" + strconv.Itoa(id)
 	}
 	client := &http.Client{Timeout: 2 * time.Minute}
-	resp, err := client.Get(fmt.Sprintf("%s/api/decks/%d/source", base, id))
+	req, err := http.NewRequest(http.MethodGet, fmt.Sprintf("%s/api/decks/%d/source", base, id), nil)
+	if err != nil {
+		return err
+	}
+	authorize(req, base)
+	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("cannot reach the review server at %s: %w", base, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return needsLogin(base)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("deck %d: %s", id, resp.Status)
 	}

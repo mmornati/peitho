@@ -14,8 +14,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/mmornati/peitho/internal/access"
 	"github.com/mmornati/peitho/internal/publish"
 	"github.com/mmornati/peitho/internal/review"
 	"github.com/mmornati/peitho/internal/store"
@@ -39,11 +41,15 @@ type Server struct {
 	svc     *review.Service
 	baseURL string
 	mcp     *mcp.Server
+	// users maps the bearer token of a request to a user. nil means the
+	// server runs without authentication: every tool is allowed.
+	users func(*mcpauth.TokenInfo) *access.User
 }
 
 // New creates the MCP server. baseURL is used to build links to decks.
-func New(svc *review.Service, baseURL, version string) *Server {
-	s := &Server{svc: svc, baseURL: strings.TrimRight(baseURL, "/")}
+// users, when not nil, turns on per-deck access checks (see access).
+func New(svc *review.Service, baseURL, version string, users func(*mcpauth.TokenInfo) *access.User) *Server {
+	s := &Server{svc: svc, baseURL: strings.TrimRight(baseURL, "/"), users: users}
 	s.mcp = mcp.NewServer(&mcp.Implementation{Name: "peitho", Title: "Peitho slide review", Version: version}, &mcp.ServerOptions{Instructions: instructions})
 	s.register()
 	return s
@@ -217,13 +223,20 @@ func (s *Server) register() {
 	ro := &mcp.ToolAnnotations{ReadOnlyHint: true}
 
 	mcp.AddTool(s.mcp, &mcp.Tool{Name: "list_decks", Description: "List the published decks with their open comments and pending edits.", Annotations: ro},
-		func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, listDecksOutput, error) {
+		func(_ context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, listDecksOutput, error) {
+			u, err := s.user(req)
+			if err != nil {
+				return nil, listDecksOutput{}, err
+			}
 			decks, err := s.svc.Store.Decks()
 			if err != nil {
 				return nil, listDecksOutput{}, err
 			}
 			out := listDecksOutput{Decks: []deckSummary{}}
 			for _, d := range decks {
+				if access.RoleOf(u, &d) < access.Viewer {
+					continue
+				}
 				c, _ := s.svc.Store.Comments(d.ID, store.StatusOpen)
 				e, _ := s.svc.Store.Edits(d.ID, store.EditPending)
 				out.Decks = append(out.Decks, deckSummary{d.ID, d.Title, d.Theme, d.Latest(), len(c), len(e), s.deckURL(d.ID)})
@@ -232,13 +245,19 @@ func (s *Server) register() {
 		})
 
 	mcp.AddTool(s.mcp, &mcp.Tool{Name: "get_feedback", Description: "Start here to fix a deck: open comments and pending reviewer text edits, grouped by slide, with each slide's Markdown source.", Annotations: ro},
-		func(_ context.Context, _ *mcp.CallToolRequest, in deckInput) (*mcp.CallToolResult, feedbackOutput, error) {
+		func(_ context.Context, req *mcp.CallToolRequest, in deckInput) (*mcp.CallToolResult, feedbackOutput, error) {
+			if _, err := s.check(req, in.Deck, access.Viewer); err != nil {
+				return nil, feedbackOutput{}, err
+			}
 			out, err := s.feedback(in.Deck)
 			return nil, out, err
 		})
 
 	mcp.AddTool(s.mcp, &mcp.Tool{Name: "get_deck", Description: "Get a deck's metadata, its full Markdown source, the list of source files and its slides.", Annotations: ro},
-		func(_ context.Context, _ *mcp.CallToolRequest, in getDeckInput) (*mcp.CallToolResult, getDeckOutput, error) {
+		func(_ context.Context, req *mcp.CallToolRequest, in getDeckInput) (*mcp.CallToolResult, getDeckOutput, error) {
+			if _, err := s.check(req, in.Deck, access.Viewer); err != nil {
+				return nil, getDeckOutput{}, err
+			}
 			d, files, parsed, n, err := s.svc.Source(in.Deck, in.Version)
 			if err != nil {
 				return nil, getDeckOutput{}, err
@@ -252,7 +271,10 @@ func (s *Server) register() {
 		})
 
 	mcp.AddTool(s.mcp, &mcp.Tool{Name: "get_source_file", Description: "Get one file of a deck's source (an image, a second Markdown file...). Binary files are base64-encoded.", Annotations: ro},
-		func(_ context.Context, _ *mcp.CallToolRequest, in sourceFileInput) (*mcp.CallToolResult, sourceFileOutput, error) {
+		func(_ context.Context, req *mcp.CallToolRequest, in sourceFileInput) (*mcp.CallToolResult, sourceFileOutput, error) {
+			if _, err := s.check(req, in.Deck, access.Viewer); err != nil {
+				return nil, sourceFileOutput{}, err
+			}
 			files, _, err := s.svc.Store.SourceFiles(in.Deck, in.Version)
 			if err != nil {
 				return nil, sourceFileOutput{}, err
@@ -272,7 +294,10 @@ func (s *Server) register() {
 		})
 
 	mcp.AddTool(s.mcp, &mcp.Tool{Name: "list_comments", Description: "List the review comments of a deck.", Annotations: ro},
-		func(_ context.Context, _ *mcp.CallToolRequest, in listInput) (*mcp.CallToolResult, commentsOutput, error) {
+		func(_ context.Context, req *mcp.CallToolRequest, in listInput) (*mcp.CallToolResult, commentsOutput, error) {
+			if _, err := s.check(req, in.Deck, access.Viewer); err != nil {
+				return nil, commentsOutput{}, err
+			}
 			status := in.Status
 			switch status {
 			case "":
@@ -285,7 +310,10 @@ func (s *Server) register() {
 		})
 
 	mcp.AddTool(s.mcp, &mcp.Tool{Name: "list_edits", Description: "List the text edits reviewers made directly on the rendered deck.", Annotations: ro},
-		func(_ context.Context, _ *mcp.CallToolRequest, in listInput) (*mcp.CallToolResult, editsOutput, error) {
+		func(_ context.Context, req *mcp.CallToolRequest, in listInput) (*mcp.CallToolResult, editsOutput, error) {
+			if _, err := s.check(req, in.Deck, access.Viewer); err != nil {
+				return nil, editsOutput{}, err
+			}
 			status := in.Status
 			switch status {
 			case "":
@@ -298,21 +326,32 @@ func (s *Server) register() {
 		})
 
 	mcp.AddTool(s.mcp, &mcp.Tool{Name: "get_slide", Description: "Get one slide's Markdown, notes, comments and edits.", Annotations: ro},
-		func(_ context.Context, _ *mcp.CallToolRequest, in slideInput) (*mcp.CallToolResult, *review.SlideContext, error) {
+		func(_ context.Context, req *mcp.CallToolRequest, in slideInput) (*mcp.CallToolResult, *review.SlideContext, error) {
+			if _, err := s.check(req, in.Deck, access.Viewer); err != nil {
+				return nil, nil, err
+			}
 			ctx, err := s.svc.Slide(in.Deck, in.Slide)
 			return nil, ctx, err
 		})
 
 	mcp.AddTool(s.mcp, &mcp.Tool{Name: "reply_comment", Description: "Reply on a comment thread, e.g. to ask the reviewer a question."},
-		func(_ context.Context, _ *mcp.CallToolRequest, in replyInput) (*mcp.CallToolResult, commentOutput, error) {
-			c, err := s.svc.Store.Reply(in.Deck, in.Comment, store.Reply{Author: orAgent(in.Author), Body: in.Body, Agent: true})
+		func(_ context.Context, req *mcp.CallToolRequest, in replyInput) (*mcp.CallToolResult, commentOutput, error) {
+			u, err := s.check(req, in.Deck, access.Commenter)
+			if err != nil {
+				return nil, commentOutput{}, err
+			}
+			c, err := s.svc.Store.Reply(in.Deck, in.Comment, store.Reply{Author: orAgent(in.Author), Body: in.Body, Agent: true, By: byEmail(u)})
 			return nil, commentOutput{c}, err
 		})
 
 	mcp.AddTool(s.mcp, &mcp.Tool{Name: "resolve_comment", Description: "Mark a comment as resolved by the latest version, with an optional reply saying what changed."},
-		func(_ context.Context, _ *mcp.CallToolRequest, in resolveInput) (*mcp.CallToolResult, commentOutput, error) {
+		func(_ context.Context, req *mcp.CallToolRequest, in resolveInput) (*mcp.CallToolResult, commentOutput, error) {
+			u, err := s.check(req, in.Deck, access.Commenter)
+			if err != nil {
+				return nil, commentOutput{}, err
+			}
 			if strings.TrimSpace(in.Reply) != "" {
-				if _, err := s.svc.Store.Reply(in.Deck, in.Comment, store.Reply{Author: orAgent(in.Author), Body: in.Reply, Agent: true}); err != nil {
+				if _, err := s.svc.Store.Reply(in.Deck, in.Comment, store.Reply{Author: orAgent(in.Author), Body: in.Reply, Agent: true, By: byEmail(u)}); err != nil {
 					return nil, commentOutput{}, err
 				}
 			}
@@ -321,17 +360,30 @@ func (s *Server) register() {
 		})
 
 	mcp.AddTool(s.mcp, &mcp.Tool{Name: "set_edit_status", Description: "Mark a reviewer's text edit as applied (in the latest version) or rejected."},
-		func(_ context.Context, _ *mcp.CallToolRequest, in editStatusInput) (*mcp.CallToolResult, editOutput, error) {
+		func(_ context.Context, req *mcp.CallToolRequest, in editStatusInput) (*mcp.CallToolResult, editOutput, error) {
 			if in.Status != store.EditApplied && in.Status != store.EditRejected {
 				return nil, editOutput{}, errors.New("status must be applied or rejected")
+			}
+			if _, err := s.check(req, in.Deck, access.Editor); err != nil {
+				return nil, editOutput{}, err
 			}
 			e, err := s.svc.Store.SetEditStatus(in.Deck, in.Edit, in.Status, in.Note)
 			return nil, editOutput{e}, err
 		})
 
 	mcp.AddTool(s.mcp, &mcp.Tool{Name: "publish_deck", Description: "Build and publish a new version of a deck (or a new deck) from its Markdown source. Files of the previous version are kept unless replaced. Fails on lint errors."},
-		func(_ context.Context, _ *mcp.CallToolRequest, in publishInput) (*mcp.CallToolResult, publishOutput, error) {
-			out, err := s.publish(in)
+		func(_ context.Context, req *mcp.CallToolRequest, in publishInput) (*mcp.CallToolResult, publishOutput, error) {
+			var u *access.User
+			var err error
+			if in.Deck != 0 {
+				u, err = s.check(req, in.Deck, access.Editor)
+			} else {
+				u, err = s.user(req)
+			}
+			if err != nil {
+				return nil, publishOutput{}, err
+			}
+			out, err := s.publish(in, u)
 			return nil, out, err
 		})
 
@@ -352,6 +404,48 @@ func (s *Server) register() {
 			Messages:    []*mcp.PromptMessage{{Role: "user", Content: &mcp.TextContent{Text: text}}},
 		}, nil
 	})
+}
+
+// user returns the caller, or nil when authentication is off.
+func (s *Server) user(req *mcp.CallToolRequest) (*access.User, error) {
+	if s.users == nil {
+		return nil, nil
+	}
+	var ti *mcpauth.TokenInfo
+	if req != nil && req.Extra != nil {
+		ti = req.Extra.TokenInfo
+	}
+	u := s.users(ti)
+	if u == nil {
+		return nil, errors.New("not signed in")
+	}
+	return u, nil
+}
+
+// check verifies that the caller holds at least minRole on a deck.
+func (s *Server) check(req *mcp.CallToolRequest, deckID int, minRole access.Role) (*access.User, error) {
+	u, err := s.user(req)
+	if err != nil {
+		return nil, err
+	}
+	d, err := s.svc.Store.Deck(deckID)
+	if err != nil {
+		return nil, err
+	}
+	switch role := access.RoleOf(u, d); {
+	case role == access.None:
+		return nil, fmt.Errorf("deck %d: %w", deckID, store.ErrNotFound)
+	case role < minRole:
+		return nil, fmt.Errorf("you are %s on deck %d; this needs %s (ask the deck owner to share it with you)", role, deckID, minRole)
+	}
+	return u, nil
+}
+
+func byEmail(u *access.User) string {
+	if u == nil {
+		return ""
+	}
+	return u.Email
 }
 
 func (s *Server) feedback(deckID int) (feedbackOutput, error) {
@@ -399,7 +493,7 @@ func (s *Server) feedback(deckID int) (feedbackOutput, error) {
 	return out, nil
 }
 
-func (s *Server) publish(in publishInput) (publishOutput, error) {
+func (s *Server) publish(in publishInput, u *access.User) (publishOutput, error) {
 	if strings.TrimSpace(in.Markdown) == "" {
 		return publishOutput{}, errors.New("markdown is empty")
 	}
@@ -441,11 +535,21 @@ func (s *Server) publish(in publishInput) (publishOutput, error) {
 		}
 	}
 	files[entry] = []byte(in.Markdown)
-	res, err := s.svc.Publish(review.PublishRequest{DeckID: in.Deck, Files: files, Entry: entry, Author: orAgent(in.Author), Message: in.Message})
+	res, err := s.svc.Publish(review.PublishRequest{DeckID: in.Deck, Files: files, Entry: entry, Author: agentFor(in.Author, u), Message: in.Message, Owner: byEmail(u)})
 	if err != nil {
 		return publishOutput{}, err
 	}
 	return publishOutput{Deck: res.Deck.ID, Version: res.Version, URL: s.deckURL(res.Deck.ID), Warnings: res.Warnings}, nil
+}
+
+// agentFor names the author of a version published by an agent: "Claude
+// for Alice" when a user is signed in.
+func agentFor(name string, u *access.User) string {
+	name = orAgent(name)
+	if u != nil {
+		return name + " for " + u.Display()
+	}
+	return name
 }
 
 func orAgent(s string) string {

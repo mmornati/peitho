@@ -1,0 +1,342 @@
+// Package auth signs people in with an OpenID Connect provider (Google
+// Workspace, Microsoft Entra ID, Okta, Keycloak...), keeps browser sessions,
+// issues tokens for the peitho CLI and acts as the OAuth 2.1 authorization
+// server of the MCP endpoint, so that Claude Code, VS Code or any MCP client
+// signs in with the same SSO.
+package auth
+
+import (
+	"context"
+	_ "embed"
+	"errors"
+	"fmt"
+	"html/template"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coreos/go-oidc/v3/oidc"
+	"golang.org/x/oauth2"
+
+	"github.com/mmornati/peitho/internal/access"
+)
+
+// Config configures sign-in.
+type Config struct {
+	// BaseURL is the public URL of the server (https://slides.example.com).
+	BaseURL string
+	// Issuer is the OIDC issuer URL (https://accounts.google.com).
+	Issuer       string
+	ClientID     string
+	ClientSecret string
+	// AllowedDomains restricts sign-in to these email domains (example.com).
+	AllowedDomains []string
+	// AllowedEmails lets these addresses in, whatever their domain.
+	AllowedEmails []string
+	// Admins can see and manage every deck.
+	Admins []string
+	// DataDir holds the session key and the token store.
+	DataDir string
+	// SessionKey signs cookies. Empty: a random key kept in DataDir.
+	SessionKey []byte
+	// HTTPClient is used to talk to the provider (tests).
+	HTTPClient *http.Client
+	Log        *slog.Logger
+}
+
+// Token lifetimes.
+const (
+	CLITokenTTL     = 90 * 24 * time.Hour
+	AccessTokenTTL  = time.Hour
+	RefreshTokenTTL = 30 * 24 * time.Hour
+	codeTTL         = 5 * time.Minute
+)
+
+// Auth is the sign-in service.
+type Auth struct {
+	cfg      Config
+	base     string
+	secure   bool
+	sign     signer
+	oauth    oauth2.Config
+	verifier *oidc.IDTokenVerifier
+	tokens   *tokenStore
+	log      *slog.Logger
+
+	mu    sync.Mutex
+	codes map[string]*authCode
+}
+
+//go:embed assets/consent.html.tmpl
+var consentSrc string
+
+var consentTmpl = template.Must(template.New("consent").Parse(consentSrc))
+
+// New discovers the provider and prepares the service.
+func New(ctx context.Context, cfg Config) (*Auth, error) {
+	if cfg.Issuer == "" || cfg.ClientID == "" {
+		return nil, errors.New("OIDC needs an issuer and a client id")
+	}
+	if cfg.BaseURL == "" {
+		return nil, errors.New("OIDC needs the public URL of the server (--url)")
+	}
+	if cfg.Log == nil {
+		cfg.Log = slog.Default()
+	}
+	if cfg.HTTPClient != nil {
+		ctx = oidc.ClientContext(ctx, cfg.HTTPClient)
+	}
+	// The provider may still be starting (docker compose): retry for a while.
+	var provider *oidc.Provider
+	var err error
+	for delay := 500 * time.Millisecond; ; delay *= 2 {
+		if provider, err = oidc.NewProvider(ctx, cfg.Issuer); err == nil {
+			break
+		}
+		if delay > 8*time.Second {
+			return nil, fmt.Errorf("OIDC discovery for %s: %w", cfg.Issuer, err)
+		}
+		cfg.Log.Warn("OIDC provider not reachable yet, retrying", "issuer", cfg.Issuer, "err", err)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(delay):
+		}
+	}
+	dir := filepath.Join(cfg.DataDir, "auth")
+	tokens, err := newTokenStore(dir)
+	if err != nil {
+		return nil, err
+	}
+	key, err := loadOrCreateKey(dir, cfg.SessionKey)
+	if err != nil {
+		return nil, err
+	}
+	base := strings.TrimRight(cfg.BaseURL, "/")
+	a := &Auth{
+		cfg: cfg, base: base, secure: strings.HasPrefix(base, "https://"), sign: signer{key},
+		oauth: oauth2.Config{
+			ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, Endpoint: provider.Endpoint(),
+			RedirectURL: base + "/auth/callback", Scopes: []string{oidc.ScopeOpenID, "email", "profile"},
+		},
+		verifier: provider.Verifier(&oidc.Config{ClientID: cfg.ClientID}),
+		tokens:   tokens, log: cfg.Log, codes: map[string]*authCode{},
+	}
+	if len(cfg.AllowedDomains) == 0 && len(cfg.AllowedEmails) == 0 {
+		a.log.Warn("no --allowed-domains or --allowed-emails: any account of the provider can sign in")
+	}
+	return a, nil
+}
+
+// Routes registers the sign-in, CLI and OAuth endpoints.
+func (a *Auth) Routes(m *http.ServeMux) {
+	m.HandleFunc("GET /auth/login", a.login)
+	m.HandleFunc("GET /auth/callback", a.callback)
+	m.HandleFunc("POST /auth/logout", a.logout)
+	m.HandleFunc("GET /auth/me", a.me)
+	m.HandleFunc("GET /auth/cli", a.cliConsent)
+	m.HandleFunc("POST /auth/cli", a.cliApprove)
+	a.oauthRoutes(m)
+}
+
+// Middleware puts the signed-in user, if any, in the request context: from
+// a bearer token (CLI, MCP clients) or from the session cookie (browsers).
+func (a *Auth) Middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if u := a.userFromRequest(r); u != nil {
+			r = r.WithContext(access.WithUser(r.Context(), u))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (a *Auth) userFromRequest(r *http.Request) *access.User {
+	if h := r.Header.Get("Authorization"); h != "" {
+		raw, ok := strings.CutPrefix(h, "Bearer ")
+		if !ok {
+			return nil
+		}
+		t, err := a.tokens.lookup(strings.TrimSpace(raw), KindCLI, KindAccess)
+		if err != nil {
+			return nil
+		}
+		return a.user(t.Email, t.Name)
+	}
+	if s := a.readSession(r); s != nil {
+		return a.user(s.Email, s.Name)
+	}
+	return nil
+}
+
+func (a *Auth) user(email, name string) *access.User {
+	email = access.NormalizeEmail(email)
+	u := &access.User{Email: email, Name: name}
+	for _, adm := range a.cfg.Admins {
+		if access.NormalizeEmail(adm) == email {
+			u.Admin = true
+		}
+	}
+	return u
+}
+
+// allowed tells whether a verified email may sign in.
+func (a *Auth) allowed(email string) bool {
+	if len(a.cfg.AllowedDomains) == 0 && len(a.cfg.AllowedEmails) == 0 {
+		return true
+	}
+	email = access.NormalizeEmail(email)
+	for _, e := range a.cfg.AllowedEmails {
+		if access.NormalizeEmail(e) == email {
+			return true
+		}
+	}
+	for _, adm := range a.cfg.Admins {
+		if access.NormalizeEmail(adm) == email {
+			return true
+		}
+	}
+	_, domain, _ := strings.Cut(email, "@")
+	for _, d := range a.cfg.AllowedDomains {
+		if strings.EqualFold(strings.TrimPrefix(strings.TrimSpace(d), "@"), domain) {
+			return true
+		}
+	}
+	return false
+}
+
+// LoginURL is where to send a browser that needs to sign in.
+func LoginURL(next string) string {
+	return "/auth/login?next=" + url.QueryEscape(safeNext(next))
+}
+
+func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
+	p := pendingLogin{
+		State: randomString(24), Nonce: randomString(24), Verifier: oauth2.GenerateVerifier(),
+		Next: safeNext(r.URL.Query().Get("next")), Expires: time.Now().Add(loginTTL).Unix(),
+	}
+	v, err := a.sign.encode(p)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	a.setCookie(w, loginCookie, v, loginTTL)
+	opts := []oauth2.AuthCodeOption{oidc.Nonce(p.Nonce), oauth2.S256ChallengeOption(p.Verifier)}
+	if hint := r.URL.Query().Get("login_hint"); hint != "" {
+		opts = append(opts, oauth2.SetAuthURLParam("login_hint", hint))
+	}
+	if len(a.cfg.AllowedDomains) == 1 {
+		// Google Workspace: only show accounts of this domain.
+		opts = append(opts, oauth2.SetAuthURLParam("hd", a.cfg.AllowedDomains[0]))
+	}
+	http.Redirect(w, r, a.oauth.AuthCodeURL(p.State, opts...), http.StatusFound) //nolint:gosec // G710: the configured identity provider
+}
+
+func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
+	c, err := r.Cookie(loginCookie)
+	var p pendingLogin
+	if err != nil || a.sign.decode(c.Value, &p) != nil || time.Now().Unix() > p.Expires {
+		a.page(w, http.StatusBadRequest, "Sign-in expired", "Please sign in again.", "/auth/login")
+		return
+	}
+	a.clearCookie(w, loginCookie)
+	q := r.URL.Query()
+	if e := q.Get("error"); e != "" {
+		a.page(w, http.StatusForbidden, "Sign-in failed", "The identity provider answered: "+e, "/auth/login")
+		return
+	}
+	if q.Get("state") != p.State {
+		a.page(w, http.StatusBadRequest, "Sign-in failed", "The sign-in request does not match. Please try again.", "/auth/login")
+		return
+	}
+	ctx := r.Context()
+	if a.cfg.HTTPClient != nil {
+		ctx = oidc.ClientContext(ctx, a.cfg.HTTPClient)
+	}
+	tok, err := a.oauth.Exchange(ctx, q.Get("code"), oauth2.VerifierOption(p.Verifier))
+	if err != nil {
+		a.log.Warn("oidc code exchange failed", "err", err)
+		a.page(w, http.StatusBadGateway, "Sign-in failed", "The identity provider refused the sign-in.", "/auth/login")
+		return
+	}
+	rawID, _ := tok.Extra("id_token").(string)
+	idt, err := a.verifier.Verify(ctx, rawID)
+	if err != nil || idt.Nonce != p.Nonce {
+		a.log.Warn("invalid id token", "err", err)
+		a.page(w, http.StatusBadGateway, "Sign-in failed", "The identity token is not valid.", "/auth/login")
+		return
+	}
+	var claims struct {
+		Email    string `json:"email"`
+		Verified *bool  `json:"email_verified"`
+		Name     string `json:"name"`
+	}
+	if err := idt.Claims(&claims); err != nil || claims.Email == "" {
+		a.page(w, http.StatusForbidden, "Sign-in failed", "The identity provider did not share an email address.", "/auth/login")
+		return
+	}
+	if claims.Verified != nil && !*claims.Verified {
+		a.page(w, http.StatusForbidden, "Sign-in refused", "This email address is not verified.", "")
+		return
+	}
+	if !a.allowed(claims.Email) {
+		a.page(w, http.StatusForbidden, "Sign-in refused", claims.Email+" is not allowed on this server. Ask its administrator.", "")
+		return
+	}
+	v, err := a.sign.encode(session{Email: access.NormalizeEmail(claims.Email), Name: claims.Name, Expires: time.Now().Add(sessionTTL).Unix()})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	a.setCookie(w, sessionCookie, v, sessionTTL)
+	a.log.Info("signed in", "email", access.NormalizeEmail(claims.Email))
+	http.Redirect(w, r, safeNext(p.Next), http.StatusFound) //nolint:gosec // G710: a local path from the signed login cookie, checked by safeNext
+}
+
+func (a *Auth) logout(w http.ResponseWriter, r *http.Request) {
+	a.clearCookie(w, sessionCookie)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (a *Auth) me(w http.ResponseWriter, r *http.Request) {
+	u := access.FromContext(r.Context())
+	if u == nil {
+		http.Error(w, `{"error":"not signed in"}`, http.StatusUnauthorized)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = fmt.Fprintf(w, `{"email":%q,"name":%q,"admin":%t}`, u.Email, u.Name, u.Admin)
+}
+
+// consent is the data of the consent and message page.
+type consent struct {
+	Title, Message string
+	User           *access.User
+	Action         string
+	Hidden         map[string]string
+	Button         string
+	Link           string
+}
+
+func (a *Auth) render(w http.ResponseWriter, status int, c consent) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	// The consent page must never be framed (clickjacking).
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+	w.WriteHeader(status)
+	_ = consentTmpl.Execute(w, c)
+}
+
+func (a *Auth) page(w http.ResponseWriter, status int, title, msg, link string) {
+	a.render(w, status, consent{Title: title, Message: msg, Link: link})
+}
+
+// IssueCLIToken creates a CLI token for a user (tests and administration).
+func (a *Auth) IssueCLIToken(email, name string) (string, error) {
+	raw, err := a.tokens.issue(Token{Kind: KindCLI, Email: access.NormalizeEmail(email), Name: name, Client: "peitho CLI"}, CLITokenTTL)
+	return raw, err
+}

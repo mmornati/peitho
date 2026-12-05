@@ -23,7 +23,7 @@ func testServer(t *testing.T) (*httptest.Server, *store.Store) {
 		t.Fatal(err)
 	}
 	svc := &review.Service{Store: st}
-	srv := server.New(svc, slog.New(slog.NewTextHandler(io.Discard, nil)), mcpserver.New(svc, "http://x", "test").Handler(false))
+	srv := server.New(svc, slog.New(slog.NewTextHandler(io.Discard, nil)), mcpserver.New(svc, "http://x", "test", nil).Handler(false), nil)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 	return ts, st

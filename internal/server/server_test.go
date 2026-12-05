@@ -23,7 +23,7 @@ func newServer(t *testing.T) *httptest.Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := New(&review.Service{Store: st}, slog.New(slog.NewTextHandler(io.Discard, nil)), http.NotFoundHandler())
+	srv := New(&review.Service{Store: st}, slog.New(slog.NewTextHandler(io.Discard, nil)), http.NotFoundHandler(), nil)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 	return ts
@@ -157,6 +157,7 @@ func TestPublishViewAndReview(t *testing.T) {
 
 func TestErrors(t *testing.T) {
 	ts := newServer(t)
+	publishZip(t, ts.URL+"/api/decks", map[string][]byte{"slides.md": []byte(deckMD)}).Body.Close()
 	cases := []struct {
 		name   string
 		resp   func() *http.Response

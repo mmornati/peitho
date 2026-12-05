@@ -29,8 +29,10 @@ Usage:
   peitho inspect <deck.md>                  Print the deck structure as JSON
   peitho themes [list]                      List the built-in themes
   peitho themes preview <deck.md> [-o DIR]  Build the deck in every built-in theme
-  peitho serve [--addr HOST:PORT] [--data DIR] [--url URL]
-                                            Run the review server (decks, comments, MCP)
+  peitho serve [--addr HOST:PORT] [--data DIR] [--url URL] [--oidc-issuer URL ...]
+                                            Run the review server (decks, comments, MCP, SSO)
+  peitho login [--server URL]               Sign in to a review server from the CLI
+  peitho logout [--server URL]              Forget the CLI token of a server
   peitho publish <deck.md> [--server URL] [--deck ID] [-m MSG]
                                             Publish a new version to the review server
   peitho pull <deck-id> [--server URL] [-o DIR]
@@ -72,6 +74,10 @@ func Run(args []string, stdout, stderr io.Writer, version string) int {
 		err = cmdPublish(args[1:], stdout)
 	case "pull":
 		err = cmdPull(args[1:], stdout)
+	case "login":
+		err = cmdLogin(args[1:], stdout)
+	case "logout":
+		err = cmdLogout(args[1:], stdout)
 	case "version", "--version", "-v":
 		fmt.Fprintf(stdout, "peitho %s\n", version)
 	case "help", "-h", "--help":

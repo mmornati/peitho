@@ -6,4 +6,4 @@ Note that a deck is trusted content: Markdown may contain raw HTML and scripts, 
 
 ## Review server
 
-`peitho serve` has no authentication yet (planned for v0.3). Anyone who can reach it can publish decks, and a published deck runs its own scripts in reviewers' browsers. Keep it on `127.0.0.1` or a trusted network, and only let people you trust publish. When it builds a published deck, the server only reads files from that deck's upload: image and theme paths that leave it are refused. `/d/{id}/raw` is served in a CSP sandbox.
+Without `--oidc-issuer`, `peitho serve` has no authentication: anyone who can reach it can publish decks, so keep it on `127.0.0.1` (it refuses other addresses unless you pass `--insecure-no-auth`). With sign-in on (see [docs/auth.md](docs/auth.md)), only allowed accounts get in and each deck is visible to the people it is shared with. A published deck runs its own scripts in reviewers' browsers: give the editor role only to people you trust. When it builds a published deck, the server only reads files from that deck's upload: image and theme paths that leave it are refused. `/d/{id}/raw` is served in a CSP sandbox.

@@ -23,8 +23,10 @@ Peitho is built in small, usable steps. Each version is useful on its own.
 
 ## v0.3: sharing beyond one machine
 
-- [ ] Sign-in with OIDC (Google Workspace first), roles per deck
-- [ ] OAuth on the MCP server with the same SSO
+- [x] Sign-in with OIDC (Google Workspace, Entra ID, Okta, Keycloak...), allowed domains and admins
+- [x] Roles per deck (viewer, commenter, editor, owner) and sharing from the review panel
+- [x] `peitho login` for the CLI
+- [x] OAuth 2.1 on the MCP server with the same SSO (dynamic client registration, PKCE, refresh token rotation)
 - [ ] Docker image; Postgres storage option
 - [ ] Notifications when an agent answers
 

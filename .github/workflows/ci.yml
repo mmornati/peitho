@@ -49,7 +49,7 @@ jobs:
       - name: Coverage summary
         if: matrix.os == 'ubuntu-latest'
         run: go tool cover -func=coverage.out | tail -1 | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: matrix.os == 'ubuntu-latest'
         with:
           name: coverage
@@ -87,7 +87,7 @@ jobs:
         with:
           version: "~> v2"
           args: release --snapshot --clean
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: binaries
           path: dist/*.tar.gz
@@ -118,14 +118,14 @@ jobs:
         env:
           PEITHO_E2E_ALL_BROWSERS: "1"
         run: npx playwright test
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: playwright-report
           path: e2e/playwright-report
           retention-days: 14
       - name: Upload the built example decks
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: example-decks

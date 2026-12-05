@@ -208,6 +208,9 @@ export const reviewDecks: Record<string, number> = { chromium: 1, firefox: 2, we
 /** Decks with two versions (the demo before and after its review), one per browser, for the diff view. */
 export const diffDecks: Record<string, number> = { chromium: 4, firefox: 5, webkit: 6 };
 
+/** Decks for the live (real-time) tests, one per browser. */
+export const liveDecks: Record<string, number> = { chromium: 7, firefox: 8, webkit: 9 };
+
 export const demoV1Subtitle = 'La déesse grecque de la persuasion, et pourquoi elle donne son nom à un outil de slides';
 export const demoV2Subtitle = 'La déesse grecque de la persuasion, et l’outil de slides qui porte son nom';
 
@@ -254,6 +257,9 @@ async function startReviewServer(peitho: string, deck: string) {
     execFileSync(peitho, ['publish', deck, '--server', reviewServer, '--new', '-m', 'e2e'], { stdio: 'inherit' });
   }
   publishDiffDecks(peitho);
+  for (let i = 0; i < Object.keys(liveDecks).length; i++) {
+    execFileSync(peitho, ['publish', deck, '--server', reviewServer, '--new', '-m', 'e2e'], { stdio: 'inherit' });
+  }
   return async () => {
     proc.kill();
   };

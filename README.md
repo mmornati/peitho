@@ -78,7 +78,7 @@ peitho publish my-talk/slides.md               # publish version 1, prints the r
 claude mcp add --transport http peitho http://127.0.0.1:8790/mcp
 ```
 
-Reviewers open the deck, press **C**, click any element and comment on it or fix its text inline. Then ask your agent: **"fix deck 1"**. Through MCP it reads the comments and edits grouped by slide, changes the Markdown, publishes version 2 and answers every thread. Details in [docs/review.md](docs/review.md).
+Reviewers open the deck, press **C**, click any element and comment on it or fix its text inline; they see each other live, slide by slide. Then ask your agent: **"fix deck 1"**. Through MCP it reads the comments and edits grouped by slide, changes the Markdown, publishes version 2 and answers every thread. Details in [docs/review.md](docs/review.md).
 
 To try the whole loop, publish the French demo deck in [`examples/demo`](examples/demo/slides.md): `cd examples/demo && peitho publish`.
 

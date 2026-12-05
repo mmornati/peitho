@@ -57,7 +57,7 @@ body.prv-on .pt-slide.is-active [data-sid] { cursor: pointer; }
 [contenteditable=true] { outline: 3px solid #8b5cf6 !important; outline-offset: 4px; cursor: text; }
 .prv-flash { animation: prv-flash 1.2s ease; }
 @keyframes prv-flash { 0%, 60% { outline: 4px solid #f59e0b; outline-offset: 4px; } 100% { outline: 0 solid transparent; } }
-@media print { .prv-bar, .prv-panel, .prv-pop { display: none !important; } }
+@media print { .prv-bar, .prv-panel, .prv-pop, .prv-toast { display: none !important; } }
 
 .prv-who { display: flex; gap: 2px; align-items: center; font-size: 13px; color: #4b5563; margin: 10px 16px 0; }
 .prv-head strong { flex: 1; }
@@ -70,3 +70,11 @@ body.prv-on .pt-slide.is-active [data-sid] { cursor: pointer; }
 .prv-member.prv-add .prv-name { flex: 1; min-width: 0; margin: 0; padding: 4px 8px; }
 .prv-member button { font: inherit; font-size: 13px; }
 .prv-role { font: inherit; font-size: 13px; border: 1px solid #d1d5db; border-radius: 6px; padding: 2px 4px; background: #fff; }
+
+.prv-people { display: flex; gap: 4px; align-items: center; }
+.prv-bar .prv-person { width: 30px; height: 30px; padding: 0; border-radius: 50%; color: #fff; font: 600 12px/30px system-ui, sans-serif; text-align: center; border: 2px solid transparent; }
+.prv-bar .prv-person.is-here { border-color: #f59e0b; }
+.prv-bar .prv-more { background: rgba(17,24,39,.85); cursor: default; }
+.prv-toast { position: fixed; left: 12px; bottom: 16px; z-index: 55; display: flex; gap: 10px; align-items: center; background: rgba(17,24,39,.92); color: #fff; border-radius: 10px; padding: 10px 14px; font: 13px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
+.prv-toast[hidden] { display: none; }
+.prv-toast a { color: #fcd34d; font-weight: 600; }

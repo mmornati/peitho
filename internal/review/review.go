@@ -7,13 +7,56 @@ import (
 	"strings"
 
 	"github.com/mmornati/peitho/internal/deck"
+	"github.com/mmornati/peitho/internal/notify"
 	"github.com/mmornati/peitho/internal/publish"
 	"github.com/mmornati/peitho/internal/store"
 )
 
-// Service wraps a store.
+// Service wraps a store. Comments, replies, status changes and versions go
+// through it so that Notify hears about them.
 type Service struct {
-	Store *store.Store
+	Store  *store.Store
+	Notify notify.Notifier // optional
+}
+
+func (s *Service) emit(deckID int, e notify.Event) {
+	if s.Notify == nil {
+		return
+	}
+	e.DeckID = deckID
+	if e.DeckTitle == "" {
+		if d, err := s.Store.Deck(deckID); err == nil {
+			e.DeckTitle = d.Title
+		}
+	}
+	s.Notify.Notify(e)
+}
+
+// AddComment stores a comment and notifies.
+func (s *Service) AddComment(deckID int, c store.Comment) (*store.Comment, error) {
+	out, err := s.Store.AddComment(deckID, c)
+	if err == nil {
+		s.emit(deckID, notify.Event{Kind: notify.KindComment, CommentID: out.ID, Version: out.Version, Slide: out.Slide, Author: out.Author, Body: out.Body})
+	}
+	return out, err
+}
+
+// Reply adds a reply to a comment and notifies.
+func (s *Service) Reply(deckID, commentID int, r store.Reply) (*store.Comment, error) {
+	out, err := s.Store.Reply(deckID, commentID, r)
+	if err == nil {
+		s.emit(deckID, notify.Event{Kind: notify.KindReply, CommentID: out.ID, Slide: out.Slide, Author: r.Author, Agent: r.Agent, Body: r.Body})
+	}
+	return out, err
+}
+
+// SetCommentStatus resolves or reopens a comment and notifies.
+func (s *Service) SetCommentStatus(deckID, commentID int, status, by string, agent bool) (*store.Comment, error) {
+	out, err := s.Store.SetCommentStatus(deckID, commentID, status, by)
+	if err == nil {
+		s.emit(deckID, notify.Event{Kind: notify.KindStatus, CommentID: out.ID, Slide: out.Slide, Author: by, Agent: agent, Status: out.Status, Version: out.ResolvedVersion})
+	}
+	return out, err
 }
 
 // PublishRequest is a new version, given as source files.
@@ -24,6 +67,7 @@ type PublishRequest struct {
 	Author  string
 	Message string
 	Owner   string // email of the owner of a new deck
+	Agent   bool   // published by an agent (MCP)
 }
 
 // PublishResult describes the stored version.
@@ -56,6 +100,7 @@ func (s *Service) Publish(req PublishRequest) (*PublishResult, error) {
 		return nil, err
 	}
 	res := &PublishResult{Deck: d, Version: d.Latest()}
+	s.emit(d.ID, notify.Event{Kind: notify.KindVersion, DeckTitle: d.Title, Version: res.Version, Author: req.Author, Agent: req.Agent, Body: req.Message})
 	for _, i := range built.Issues {
 		res.Warnings = append(res.Warnings, i.String())
 	}

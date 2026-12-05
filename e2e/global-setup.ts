@@ -1,5 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { request } from '@playwright/test';
+import { createServer } from 'node:http';
 import { mkdirSync, rmSync, cpSync, readdirSync, openSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
@@ -40,11 +41,13 @@ export default async function globalSetup() {
     }
   }
 
+  const stopSink = await startWebhookSink();
   const stopOpen = await startReviewServer(peitho, decks.showcase);
   const stopSSO = await startSSOServer(peitho, decks.showcase);
   return async () => {
     await stopOpen();
     await stopSSO();
+    await stopSink();
   };
 }
 
@@ -128,6 +131,33 @@ async function startSSOServer(peitho: string, deck: string) {
   };
 }
 
+export const webhookSink = 'http://127.0.0.1:8796';
+export const webhookSecret = 'e2e-secret';
+
+/**
+ * A webhook receiver for the review server: POST stores the payload and its
+ * signature, GET /received lists what arrived.
+ */
+async function startWebhookSink() {
+  const received: { body: string; signature: string }[] = [];
+  const srv = createServer((req, res) => {
+    if (req.method === 'GET' && req.url === '/received') {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify(received));
+      return;
+    }
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      received.push({ body, signature: String(req.headers['x-peitho-signature'] ?? '') });
+      res.statusCode = 204;
+      res.end();
+    });
+  });
+  await new Promise<void>((ok) => srv.listen(8796, '127.0.0.1', ok));
+  return () => new Promise<void>((ok) => srv.close(() => ok()));
+}
+
 export const reviewServer = 'http://127.0.0.1:8799';
 
 /** One review deck per browser project, so that projects running in parallel do not share comments. */
@@ -138,7 +168,10 @@ async function startReviewServer(peitho: string, deck: string) {
   const data = join(out, 'server-data');
   mkdirSync(data, { recursive: true });
   const log = openSync(join(out, 'server.log'), 'w');
-  const proc = spawn(peitho, ['serve', '--addr', '127.0.0.1:8799', '--data', data], { stdio: ['ignore', log, log] });
+  const proc = spawn(peitho, ['serve', '--addr', '127.0.0.1:8799', '--data', data], {
+    stdio: ['ignore', log, log],
+    env: { ...process.env, PEITHO_WEBHOOKS: `${webhookSink}/hook`, PEITHO_WEBHOOK_SECRET: webhookSecret },
+  });
   const deadline = Date.now() + 15_000;
   for (;;) {
     try {

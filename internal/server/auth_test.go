@@ -139,10 +139,13 @@ func TestRoles(t *testing.T) {
 	}
 
 	// Bob sees nothing yet.
-	for _, path := range []string{"/api/decks/1/diff", "/d/1/diff", "/d/1/diff/frame?side=to"} {
+	for _, path := range []string{"/api/decks/1/diff", "/d/1/diff", "/d/1/diff/frame?side=to", "/api/decks/1/live"} {
 		if code, _ := call(t, "GET", e.url+path, bob, "", nil); code != http.StatusNotFound {
 			t.Errorf("%s answered %d to a user without access", path, code)
 		}
+	}
+	if code, _ := call(t, "POST", api+"/1/presence", bob, "application/json", strings.NewReader(`{"id":"abcdefgh12","slide":"intro"}`)); code != http.StatusNotFound {
+		t.Fatalf("bob tells he is on the deck: %d", code)
 	}
 	if code, _ := call(t, "GET", api+"/1", bob, "", nil); code != http.StatusNotFound {
 		t.Fatalf("bob sees the deck: %d", code)

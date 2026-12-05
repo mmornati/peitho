@@ -354,8 +354,107 @@
     shareBox.appendChild(status);
   }
 
-  window.peitho.onChange(function () { closePop(); renderPanel(); });
+  // ---- live: who is here, and what happens, as it happens
+  var tab = sessionStorage.getItem("peitho.tab");
+  if (!tab) {
+    var rnd = new Uint8Array(12);
+    crypto.getRandomValues(rnd);
+    tab = Array.prototype.map.call(rnd, function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+    sessionStorage.setItem("peitho.tab", tab);
+  }
+  var myId = "";
+  var people = [];
+  var peopleBox = el("div", { class: "prv-people", "data-prv": "people" });
+  bar.appendChild(peopleBox);
+  var toastBox = el("div", { class: "prv-toast", "data-prv": "toast", role: "status", "aria-live": "polite", hidden: "hidden" });
+  document.body.appendChild(toastBox);
+  var toastTimer = 0;
+
+  function toast(text, link, linkText) {
+    while (toastBox.firstChild) toastBox.removeChild(toastBox.firstChild);
+    toastBox.appendChild(el("span", { text: text }));
+    if (link) toastBox.appendChild(el("a", { href: link, "data-prv": "toast-link" }, [linkText]));
+    toastBox.removeAttribute("hidden");
+    clearTimeout(toastTimer);
+    if (!link) toastTimer = setTimeout(function () { toastBox.setAttribute("hidden", "hidden"); }, 6000);
+  }
+
+  function hue(s) {
+    var h = 0;
+    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360;
+    return h;
+  }
+  function initials(name) {
+    var parts = name.replace(/@.*/, "").split(/[\s._-]+/).filter(Boolean);
+    return ((parts[0] || "?").charAt(0) + (parts.length > 1 ? parts[parts.length - 1].charAt(0) : "")).toUpperCase();
+  }
+  function slideNumber(id) {
+    var slides = document.querySelectorAll(".pt-slide");
+    for (var i = 0; i < slides.length; i++) if (slides[i].getAttribute("data-slide-id") === id) return i + 1;
+    return 0;
+  }
+
+  function renderPeople() {
+    while (peopleBox.firstChild) peopleBox.removeChild(peopleBox.firstChild);
+    var here = slideId();
+    var others = people.filter(function (p) { return p.id !== myId; });
+    others.slice(0, 6).forEach(function (p) {
+      var n = slideNumber(p.slide);
+      var chip = el("button", {
+        type: "button", class: "prv-person" + (p.slide === here ? " is-here" : ""), "data-person": p.id, "data-slide": p.slide,
+        title: p.name + (n ? " · slide " + n : ""), "aria-label": p.name + (n ? ", on slide " + n : ""),
+        onclick: function () { goTo(p.slide); }
+      }, [initials(p.name)]);
+      chip.style.background = "hsl(" + hue(p.id) + " 55% 42%)";
+      peopleBox.appendChild(chip);
+    });
+    if (others.length > 6) peopleBox.appendChild(el("span", { class: "prv-person prv-more", text: "+" + (others.length - 6) }));
+  }
+
+  function presence(leave) {
+    var body = { id: tab, slide: slideId(), name: me(), leave: !!leave };
+    if (leave) {
+      if (navigator.sendBeacon) navigator.sendBeacon(cfg.api + "/presence", new Blob([JSON.stringify(body)], { type: "application/json" }));
+      return;
+    }
+    api("POST", "/presence", body).then(function (r) { myId = r.id; renderPeople(); }).catch(function () { /* offline */ });
+  }
+
+  var live = false;
+  if (window.EventSource) {
+    var es = new EventSource(cfg.api + "/live");
+    es.onopen = function () { live = true; };
+    es.onerror = function () { live = false; };
+    es.addEventListener("presence", function (e) { people = JSON.parse(e.data) || []; renderPeople(); });
+    ["comment", "reply", "status", "edit"].forEach(function (kind) {
+      es.addEventListener(kind, function (e) {
+        refresh(true);
+        var ev = JSON.parse(e.data);
+        if (kind === "edit" || !ev.author || ev.author === me()) return;
+        var n = slideNumber(ev.slide);
+        var where = n ? " on slide " + n : "";
+        if (kind === "comment") toast(ev.author + " commented" + where);
+        else if (kind === "reply") toast(ev.author + " replied" + where);
+      });
+    });
+    es.addEventListener("version", function (e) {
+      var ev = JSON.parse(e.data);
+      if (ev.version > cfg.latest) toast((ev.author || "Someone") + " published version " + ev.version, cfg.base, "Open it");
+    });
+  }
+
+  window.peitho.onChange(function () { closePop(); renderPanel(); renderPeople(); presence(false); });
+  document.addEventListener("visibilitychange", function () { presence(document.visibilityState === "hidden"); });
+  window.addEventListener("pagehide", function () { presence(true); });
+  nameInput.addEventListener("change", function () { presence(false); });
   refresh(true);
-  setInterval(refresh, 4000);
+  presence(false);
+  // Live updates make polling a safety net: often without them, rarely with.
+  var ticks = 0;
+  setInterval(function () {
+    ticks++;
+    if (!live || ticks % 8 === 0) refresh();
+    if (ticks % 5 === 0 && document.visibilityState !== "hidden") presence(false);
+  }, 4000);
   window.peithoReview = { refresh: refresh, setOn: setOn };
 })();

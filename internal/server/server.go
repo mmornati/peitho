@@ -20,6 +20,8 @@ import (
 
 	"github.com/mmornati/peitho/internal/access"
 	"github.com/mmornati/peitho/internal/auth"
+	"github.com/mmornati/peitho/internal/live"
+	"github.com/mmornati/peitho/internal/notify"
 	"github.com/mmornati/peitho/internal/review"
 	"github.com/mmornati/peitho/internal/store"
 )
@@ -55,16 +57,27 @@ type Server struct {
 	log  *slog.Logger
 	mux  *http.ServeMux
 	auth *auth.Auth // nil: no authentication (local, single user)
+	live *live.Hub
 }
 
 // New creates a server. mcp, when not nil, is mounted on /mcp. a, when not
 // nil, turns on sign-in: every page and API call then needs a user with the
 // right role on the deck, and /mcp needs an OAuth or CLI bearer token.
 func New(svc *review.Service, log *slog.Logger, mcp http.Handler, a *auth.Auth) *Server {
-	s := &Server{svc: svc, log: log, mux: http.NewServeMux(), auth: a}
+	s := &Server{svc: svc, log: log, mux: http.NewServeMux(), auth: a, live: live.New()}
+	// The review events of the service also go to the live streams.
+	if svc.Notify != nil {
+		svc.Notify = notify.Multi{svc.Notify, s.live}
+	} else {
+		svc.Notify = s.live
+	}
 	s.routes(mcp)
 	return s
 }
+
+// Close ends the live streams, so that a graceful shutdown does not wait
+// for them.
+func (s *Server) Close() { s.live.Close() }
 
 // Handler returns the HTTP handler, protected against cross-origin requests.
 func (s *Server) Handler() http.Handler {
@@ -102,6 +115,8 @@ func (s *Server) routes(mcp http.Handler) {
 	m.HandleFunc("GET /api/decks/{id}/edits", s.listEdits)
 	m.HandleFunc("POST /api/decks/{id}/edits", s.addEdit)
 	m.HandleFunc("POST /api/decks/{id}/edits/{eid}/status", s.setEditStatus)
+	m.HandleFunc("GET /api/decks/{id}/live", s.liveEvents)
+	m.HandleFunc("POST /api/decks/{id}/presence", s.presence)
 	m.HandleFunc("GET /api/decks/{id}/sharing", s.getSharing)
 	m.HandleFunc("PUT /api/decks/{id}/sharing", s.setSharing)
 	if s.auth != nil {
@@ -435,6 +450,7 @@ func (s *Server) addEdit(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	s.live.Publish(id, "edit", out)
 	writeJSON(w, http.StatusCreated, out)
 }
 
@@ -457,6 +473,7 @@ func (s *Server) setEditStatus(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	s.live.Publish(id, "edit", out)
 	writeJSON(w, http.StatusOK, out)
 }
 

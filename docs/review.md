@@ -35,6 +35,14 @@ Open `/d/<id>` and press **Review** (or **C**). Then click any element of the sl
 
 The panel shows this slide's threads, or every open thread with **Showing: all slides**. Elements with open comments carry a counter. Replies from agents are tagged **agent** and appear without reloading.
 
+### Reviewing together, live
+
+Everyone looking at a deck sees the others, like in Google Slides: their initials appear next to **Review**, with the slide they are on (outlined when it is yours). Click someone to jump to their slide. Comments, replies, resolutions and text edits from the others appear at once, with a short notice ("Bob commented on slide 3"), and a new version is announced with a link to open it.
+
+The widget follows `GET /api/decks/<id>/live`, a stream of [Server-Sent Events](https://developer.mozilla.org/docs/Web/API/Server-sent_events) (`presence`, `comment`, `reply`, `status`, `edit`, `version`), and tells the server where it is with `POST /api/decks/<id>/presence`. Both need the viewer role, like the deck itself. If the stream is cut (a proxy that does not allow it, a laptop waking up), the widget reconnects and keeps polling every few seconds meanwhile, so nothing is lost.
+
+Presence lives in the memory of the server. With several instances behind a load balancer (PostgreSQL storage), people only see those on the same instance: turn on sticky sessions if you want everyone together. Comments still reach everyone through polling. Behind nginx, the stream works as is (`X-Accel-Buffering: no`); with another proxy, make sure it does not buffer `text/event-stream` responses.
+
 ### See what changed between versions
 
 From version 2 on, the deck view has a **Changes** button, and the dashboard a *changes* link. They open `/d/<id>/diff`, which compares two versions (by default the latest and the one before; pick any pair in the header):

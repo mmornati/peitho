@@ -6,6 +6,7 @@
 - End-to-end tests: `cd e2e && npm ci && npx playwright test`. They build the binary and the example decks themselves.
 - The `data-sid` scheme (`<slide-id>.<kind><n>`) is a public contract used by review comments: do not change it casually.
 - The output must stay a single self-contained HTML file that works offline.
+- Notifications: `internal/notify` (webhooks, email digests through SMTP; `review.Recipients` picks who gets an email). Tests use `internal/notify/fakesmtp`.
 - Docs for deck authors: `docs/format.md`, `docs/themes.md`, `docs/review.md` (server, widget, MCP), `docs/auth.md` (SSO, roles, OAuth for MCP).
 - Access control lives in `internal/access` (roles) and `internal/auth` (OIDC or SAML sign-in, sessions, CLI tokens, OAuth authorization server). Every HTTP handler and MCP tool checks the caller's role on the deck; keep it that way when adding one. Tests use the fake providers in `internal/auth/fakeidp` (OIDC) and `internal/auth/fakesaml` (SAML, on crewjam/saml); never use them elsewhere.
 - Version diffs: `internal/diff` (matching slides and elements, word and line diffs), `review.Service.Diff`, the page `/d/<id>/diff` (`internal/server/assets/diff.*`, plain JS, no innerHTML) with sandboxed frames `/d/<id>/diff/frame`, `peitho diff` and the MCP tool `get_diff`. `render.Outline` must hand out the same sids as `render.Build`.

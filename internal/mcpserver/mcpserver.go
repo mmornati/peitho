@@ -388,7 +388,7 @@ func (s *Server) register() {
 					return nil, commentOutput{}, err
 				}
 			}
-			c, err := s.svc.SetCommentStatus(in.Deck, in.Comment, store.StatusResolved, orAgent(in.Author), true)
+			c, err := s.svc.SetCommentStatus(in.Deck, in.Comment, store.StatusResolved, orAgent(in.Author), byEmail(u), true)
 			return nil, commentOutput{c}, err
 		})
 
@@ -568,7 +568,7 @@ func (s *Server) publish(in publishInput, u *access.User) (publishOutput, error)
 		}
 	}
 	files[entry] = []byte(in.Markdown)
-	res, err := s.svc.Publish(review.PublishRequest{DeckID: in.Deck, Files: files, Entry: entry, Author: agentFor(in.Author, u), Message: in.Message, Owner: byEmail(u), Agent: true})
+	res, err := s.svc.Publish(review.PublishRequest{DeckID: in.Deck, Files: files, Entry: entry, Author: agentFor(in.Author, u), Message: in.Message, Owner: byEmail(u), By: byEmail(u), Agent: true})
 	if err != nil {
 		return publishOutput{}, err
 	}

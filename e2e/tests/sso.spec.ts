@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { ssoDecks, ssoServer } from '../global-setup';
+import { mailbox, ssoDecks, ssoServer } from '../global-setup';
 
 let deck = 1;
 
@@ -46,6 +46,20 @@ test('a commenter comments under their own name', async ({ page }) => {
   await page.locator('[data-prv="submit-comment"]').click();
   const card = page.locator('.prv-thread', { hasText: 'Bob was here' });
   await expect(card.locator('.prv-msg b').first()).toHaveText('Bob');
+});
+
+test('the owner gets an email about the new comment', async ({ request }) => {
+  // The server gathers events for a second, then sends one email per person.
+  const deckURL = `${ssoServer}/d/${deck}#/`;
+  await expect
+    .poll(async () => {
+      const messages: { to: string[]; data: string }[] = await (await request.get(`${mailbox}/`)).json();
+      return messages.filter((m) => m.to.includes('alice@example.com') && m.data.replace(/=\r\n/g, '').includes(deckURL)).map((m) => m.data);
+    }, { timeout: 15_000 })
+    .toEqual([expect.stringContaining('Bob was here')]);
+  // Bob wrote it: he is not told about his own comment.
+  const all: { to: string[]; data: string }[] = await (await request.get(`${mailbox}/`)).json();
+  expect(all.filter((m) => m.to.includes('bob@example.com') && m.data.replace(/=\r\n/g, '').includes(deckURL))).toHaveLength(0);
 });
 
 test('someone without access does not see the deck', async ({ page }) => {

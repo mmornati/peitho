@@ -31,7 +31,7 @@ Peitho is built in small, usable steps. Each version is useful on its own.
 - [x] Docker image (distroless, amd64/arm64, ghcr.io), Compose example with HTTPS
 - [x] PostgreSQL storage option (several instances behind a load balancer)
 - [x] Notifications: webhooks (Slack, Google Chat, signed JSON) for comments, replies (agents included), resolutions and versions
-- [ ] Email notifications
+- [x] Email notifications: one digest per person (owner and editors for comments, the thread for replies, members for versions)
 - [x] Diff between versions: slides side by side with the changes outlined, word diff, Markdown diff, linked feedback (`/d/<id>/diff`, `peitho diff`, MCP `get_diff`, link in version notifications)
 
 ## Later

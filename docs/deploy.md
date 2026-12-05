@@ -23,6 +23,9 @@ The image is distroless and runs as a non-root user. Data (decks, versions, comm
 | `PEITHO_URL` | | public URL (required with sign-in) |
 | `PEITHO_WEBHOOKS` | | webhook URLs for notifications, comma-separated (see [review.md](review.md#notifications)) |
 | `PEITHO_WEBHOOK_SECRET` | | signs JSON webhook payloads |
+| `PEITHO_SMTP_URL`, `PEITHO_SMTP_PASSWORD` | | SMTP server for email notifications (see [review.md](review.md#emails)) |
+| `PEITHO_EMAIL_FROM` | `peitho@<host>` | sender of email notifications |
+| `PEITHO_EMAIL_DIGEST` | `2m` | how long events are gathered into one email per person |
 | `PEITHO_INSECURE_NO_AUTH` | | `1` to run without sign-in on a public address: only for a trusted network |
 
 The container has a health check (`peitho health`, which calls `/healthz`).

@@ -88,6 +88,7 @@ type Comment struct {
 	Quote           string    `json:"quote,omitempty"`
 	Body            string    `json:"body"`
 	Author          string    `json:"author"`
+	By              string    `json:"by,omitempty"` // email of the signed-in author, when authentication is on
 	CreatedAt       time.Time `json:"createdAt"`
 	Status          string    `json:"status"`
 	ResolvedBy      string    `json:"resolvedBy,omitempty"`

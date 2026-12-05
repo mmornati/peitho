@@ -4,8 +4,10 @@ package review
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
+	"github.com/mmornati/peitho/internal/access"
 	"github.com/mmornati/peitho/internal/deck"
 	"github.com/mmornati/peitho/internal/notify"
 	"github.com/mmornati/peitho/internal/publish"
@@ -19,24 +21,71 @@ type Service struct {
 	Notify notify.Notifier // optional
 }
 
-func (s *Service) emit(deckID int, e notify.Event) {
+// emit notifies an event done by the person with email by (empty without
+// authentication), on comment c if any.
+func (s *Service) emit(deckID int, e notify.Event, by string, c *store.Comment) {
 	if s.Notify == nil {
 		return
 	}
 	e.DeckID = deckID
-	if e.DeckTitle == "" {
-		if d, err := s.Store.Deck(deckID); err == nil {
+	if d, err := s.Store.Deck(deckID); err == nil {
+		if e.DeckTitle == "" {
 			e.DeckTitle = d.Title
 		}
+		e.Recipients = Recipients(d, e.Kind, c, by)
 	}
 	s.Notify.Notify(e)
+}
+
+// Recipients are the people to tell about an event, by email:
+//   - a new comment: the owner and the editors, who act on comments;
+//   - a reply or a status change: the people in the thread and the owner;
+//   - a new version: the owner and every member.
+//
+// The person who acted is left out.
+func Recipients(d *store.Deck, kind string, c *store.Comment, by string) []string {
+	seen := map[string]bool{access.NormalizeEmail(by): true, "": true}
+	var out []string
+	add := func(email string) {
+		email = access.NormalizeEmail(email)
+		if !seen[email] {
+			seen[email] = true
+			out = append(out, email)
+		}
+	}
+	add(d.Owner)
+	members := make([]string, 0, len(d.Members))
+	for m := range d.Members {
+		members = append(members, m)
+	}
+	sort.Strings(members)
+	switch kind {
+	case notify.KindComment:
+		for _, m := range members {
+			if access.ParseRole(d.Members[m]) >= access.Editor {
+				add(m)
+			}
+		}
+	case notify.KindReply, notify.KindStatus:
+		if c != nil {
+			add(c.By)
+			for _, r := range c.Replies {
+				add(r.By)
+			}
+		}
+	case notify.KindVersion:
+		for _, m := range members {
+			add(m)
+		}
+	}
+	return out
 }
 
 // AddComment stores a comment and notifies.
 func (s *Service) AddComment(deckID int, c store.Comment) (*store.Comment, error) {
 	out, err := s.Store.AddComment(deckID, c)
 	if err == nil {
-		s.emit(deckID, notify.Event{Kind: notify.KindComment, CommentID: out.ID, Version: out.Version, Slide: out.Slide, Author: out.Author, Body: out.Body})
+		s.emit(deckID, notify.Event{Kind: notify.KindComment, CommentID: out.ID, Version: out.Version, Slide: out.Slide, Author: out.Author, Body: out.Body}, out.By, out)
 	}
 	return out, err
 }
@@ -45,16 +94,17 @@ func (s *Service) AddComment(deckID int, c store.Comment) (*store.Comment, error
 func (s *Service) Reply(deckID, commentID int, r store.Reply) (*store.Comment, error) {
 	out, err := s.Store.Reply(deckID, commentID, r)
 	if err == nil {
-		s.emit(deckID, notify.Event{Kind: notify.KindReply, CommentID: out.ID, Slide: out.Slide, Author: r.Author, Agent: r.Agent, Body: r.Body})
+		s.emit(deckID, notify.Event{Kind: notify.KindReply, CommentID: out.ID, Slide: out.Slide, Author: r.Author, Agent: r.Agent, Body: r.Body}, r.By, out)
 	}
 	return out, err
 }
 
-// SetCommentStatus resolves or reopens a comment and notifies.
-func (s *Service) SetCommentStatus(deckID, commentID int, status, by string, agent bool) (*store.Comment, error) {
+// SetCommentStatus resolves or reopens a comment and notifies. by is the
+// name shown, email the signed-in user's address (empty without sign-in).
+func (s *Service) SetCommentStatus(deckID, commentID int, status, by, email string, agent bool) (*store.Comment, error) {
 	out, err := s.Store.SetCommentStatus(deckID, commentID, status, by)
 	if err == nil {
-		s.emit(deckID, notify.Event{Kind: notify.KindStatus, CommentID: out.ID, Slide: out.Slide, Author: by, Agent: agent, Status: out.Status, Version: out.ResolvedVersion})
+		s.emit(deckID, notify.Event{Kind: notify.KindStatus, CommentID: out.ID, Slide: out.Slide, Author: by, Agent: agent, Status: out.Status, Version: out.ResolvedVersion}, email, out)
 	}
 	return out, err
 }
@@ -67,6 +117,7 @@ type PublishRequest struct {
 	Author  string
 	Message string
 	Owner   string // email of the owner of a new deck
+	By      string // email of the signed-in publisher (empty without sign-in)
 	Agent   bool   // published by an agent (MCP)
 }
 
@@ -101,7 +152,7 @@ func (s *Service) Publish(req PublishRequest) (*PublishResult, error) {
 	}
 	res := &PublishResult{Deck: d, Version: d.Latest()}
 	if s.Notify != nil {
-		s.emit(d.ID, notify.Event{Kind: notify.KindVersion, DeckTitle: d.Title, Version: res.Version, Author: req.Author, Agent: req.Agent, Body: req.Message, Changes: s.Changes(d.ID, res.Version)})
+		s.emit(d.ID, notify.Event{Kind: notify.KindVersion, DeckTitle: d.Title, Version: res.Version, Author: req.Author, Agent: req.Agent, Body: req.Message, Changes: s.Changes(d.ID, res.Version)}, req.By, nil)
 	}
 	for _, i := range built.Issues {
 		res.Warnings = append(res.Warnings, i.String())

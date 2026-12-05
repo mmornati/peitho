@@ -98,7 +98,7 @@ Then ask: **"fix deck 1"** (or use the `fix_deck` prompt, `/mcp__peitho__fix_dec
 
 ## Notifications
 
-The server can post what happens on decks to webhooks: new comments, replies (from people or agents), resolved or reopened comments, and new versions. Set the URLs, comma-separated, in `PEITHO_WEBHOOKS` (or `--webhooks`, but the URLs are secrets: prefer the variable):
+The server can post what happens on decks to webhooks, and [email](#emails) the people concerned: new comments, replies (from people or agents), resolved or reopened comments, and new versions. Set the URLs, comma-separated, in `PEITHO_WEBHOOKS` (or `--webhooks`, but the URLs are secrets: prefer the variable):
 
 ```sh
 PEITHO_WEBHOOKS=https://hooks.slack.com/services/T000/B000/XXXX peitho serve
@@ -108,6 +108,35 @@ PEITHO_WEBHOOKS=https://hooks.slack.com/services/T000/B000/XXXX peitho serve
 - **Any other URL** gets the event as JSON: `kind` (`comment`, `reply`, `status`, `version`), `deckId`, `deckTitle`, `url`, `version`, `commentId`, `slide`, `author`, `agent`, `body`, `status`, `time`, and for versions `changes` and `diffUrl`. With `PEITHO_WEBHOOK_SECRET` set, each request carries `X-Peitho-Signature: sha256=<hex HMAC-SHA256 of the body>`. Use it to plug in Teams workflows, email relays or your own bot.
 
 Every event goes to every webhook. Delivery is in the background, with three attempts; failures are logged without the URL.
+
+### Emails
+
+With sign-in on (see [auth.md](auth.md)), the server can also email the people concerned. Give it an SMTP server:
+
+```sh
+export PEITHO_SMTP_URL=smtp://peitho@example.com@smtp.example.com:587   # or smtps://...:465
+export PEITHO_SMTP_PASSWORD=...
+peitho serve --email-from "Peitho <peitho@example.com>" ...
+```
+
+Who gets what:
+
+| Event | Emailed to |
+|---|---|
+| new comment | the owner and the editors of the deck, who act on comments |
+| reply, resolved or reopened comment | the people in the thread (its author and everyone who replied) and the owner |
+| new version | the owner and every member, with what changed and a link to the diff |
+
+Nobody is told about what they did themselves, and an agent's reply goes to the thread like anyone's. Events are gathered for two minutes (`--email-digest`, `PEITHO_EMAIL_DIGEST`), then each person gets one email listing them, deck by deck, with a link to each slide: a busy review does not flood anyone. The email has a plain text and an HTML part, and loads nothing from outside.
+
+| Flag | Environment | Meaning |
+|---|---|---|
+| `--smtp` | `PEITHO_SMTP_URL` | SMTP server: `smtp://user@host:587` (STARTTLS, required except on a loopback address) or `smtps://user@host:465` |
+| | `PEITHO_SMTP_PASSWORD` | SMTP password (or in the URL) |
+| `--email-from` | `PEITHO_EMAIL_FROM` | sender (default `peitho@<host of --url>`) |
+| `--email-digest` | `PEITHO_EMAIL_DIGEST` | how long events are gathered (`2m` by default, `30s`, `10m`...) |
+
+Gmail and Google Workspace take `smtps://you@example.com@smtp.gmail.com:465` with an app password, Microsoft 365 `smtp://you@example.com@smtp.office365.com:587`, and services such as Amazon SES, Mailgun or Postmark give an SMTP URL and credentials.
 
 ## Storage
 

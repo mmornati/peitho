@@ -84,6 +84,9 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 	emails := fs.String("allowed-emails", env("PEITHO_ALLOWED_EMAILS"), "comma-separated emails allowed to sign in, whatever their domain")
 	admins := fs.String("admins", env("PEITHO_ADMINS"), "comma-separated emails of administrators (see and manage every deck)")
 	webhooks := fs.String("webhooks", "", "comma-separated webhook URLs (Slack, Google Chat or JSON) told about comments, replies and versions (prefer $PEITHO_WEBHOOKS)")
+	smtpURL := fs.String("smtp", "", "SMTP server for email notifications: smtp://user@host:587 or smtps://user@host:465 (prefer $PEITHO_SMTP_URL; password in $PEITHO_SMTP_PASSWORD)")
+	emailFrom := fs.String("email-from", env("PEITHO_EMAIL_FROM"), "sender of email notifications (\"Peitho <peitho@example.com>\")")
+	emailDigest := fs.Duration("email-digest", durationEnv("PEITHO_EMAIL_DIGEST", 2*time.Minute), "how long events are gathered into one email per person")
 	insecure := fs.Bool("insecure-no-auth", os.Getenv("PEITHO_INSECURE_NO_AUTH") == "1", "allow a non-loopback address without sign-in")
 	pos, err := parse(fs, args)
 	if err != nil {
@@ -141,6 +144,39 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 		defer wh.Close()
 		svc.Notify = wh
 	}
+	smtpServer := *smtpURL
+	if smtpServer == "" {
+		smtpServer = os.Getenv("PEITHO_SMTP_URL")
+	}
+	var notifiers notify.Multi
+	if svc.Notify != nil {
+		notifiers = append(notifiers, svc.Notify)
+	}
+	if smtpServer != "" {
+		if !sso {
+			logger.Warn("email notifications need sign-in (--oidc-issuer or --saml-metadata): nobody has an address without it")
+		}
+		from := *emailFrom
+		if from == "" {
+			from = "Peitho <peitho@" + hostOf(base) + ">"
+		}
+		em, err := notify.NewEmails(notify.EmailOptions{
+			BaseURL: base, SMTP: smtpServer, Password: os.Getenv("PEITHO_SMTP_PASSWORD"), From: from, Digest: *emailDigest, Log: logger,
+		})
+		if err != nil {
+			_ = ln.Close()
+			return usageError(err.Error())
+		}
+		defer em.Close()
+		notifiers = append(notifiers, em)
+	}
+	switch len(notifiers) {
+	case 0:
+	case 1:
+		svc.Notify = notifiers[0]
+	default:
+		svc.Notify = notifiers
+	}
 	var a *auth.Auth
 	if sso {
 		secret := *clientSecret
@@ -169,8 +205,11 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 	fmt.Fprintf(stdout, "Peitho review server on %s\n", base)
 	fmt.Fprintf(stdout, "  decks:      %s/\n", base)
 	fmt.Fprintf(stdout, "  MCP server: %s/mcp\n", base)
-	if svc.Notify != nil {
+	if len(splitList(hooks)) > 0 {
 		fmt.Fprintf(stdout, "  webhooks:   %d\n", len(splitList(hooks)))
+	}
+	if smtpServer != "" {
+		fmt.Fprintf(stdout, "  emails:     every %s, through %s\n", *emailDigest, redactDSN(smtpServer))
 	}
 	if dsn != "" {
 		fmt.Fprintf(stdout, "  data:       PostgreSQL (%s)\n", redactDSN(dsn))
@@ -420,4 +459,20 @@ func redactDSN(dsn string) string {
 		return "connection string"
 	}
 	return u.Host + u.Path
+}
+
+// durationEnv reads a duration from the environment, or returns def.
+func durationEnv(name string, def time.Duration) time.Duration {
+	if d, err := time.ParseDuration(os.Getenv(name)); err == nil {
+		return d
+	}
+	return def
+}
+
+// hostOf returns the host name of a URL, for a default sender address.
+func hostOf(base string) string {
+	if u, err := url.Parse(base); err == nil && u.Hostname() != "" && strings.Contains(u.Hostname(), ".") {
+		return u.Hostname()
+	}
+	return "localhost.localdomain"
 }

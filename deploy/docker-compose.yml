@@ -1,0 +1,26 @@
+# Peitho review server with Google Workspace sign-in, behind Caddy (HTTPS).
+# 1. Copy peitho.env.example to peitho.env and fill it in.
+# 2. Point slides.example.com to this machine, then: docker compose up -d
+services:
+  peitho:
+    image: ghcr.io/mmornati/peitho:latest
+    restart: unless-stopped
+    env_file: peitho.env
+    volumes:
+      - peitho-data:/data
+    expose:
+      - "8790"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    command: caddy reverse-proxy --from ${PEITHO_HOST:-slides.example.com} --to peitho:8790
+    volumes:
+      - caddy-data:/data
+
+volumes:
+  peitho-data:
+  caddy-data:

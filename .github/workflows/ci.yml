@@ -131,3 +131,29 @@ jobs:
           name: example-decks
           path: e2e/.out/*.html
           retention-days: 14
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: peitho:ci
+          build-args: VERSION=ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Smoke test
+        run: |
+          docker run --rm peitho:ci version
+          # Without sign-in, a public address is refused...
+          if docker run --rm peitho:ci serve; then echo "expected a refusal"; exit 1; fi
+          # ...unless asked explicitly.
+          docker run -d --name peitho -e PEITHO_INSECURE_NO_AUTH=1 -p 8790:8790 peitho:ci
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8790/healthz && break; sleep 1; done
+          docker exec peitho /usr/local/bin/peitho health
+          docker logs peitho

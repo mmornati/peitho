@@ -27,7 +27,8 @@ Peitho is built in small, usable steps. Each version is useful on its own.
 - [x] Roles per deck (viewer, commenter, editor, owner) and sharing from the review panel
 - [x] `peitho login` for the CLI
 - [x] OAuth 2.1 on the MCP server with the same SSO (dynamic client registration, PKCE, refresh token rotation)
-- [ ] Docker image; Postgres storage option
+- [x] Docker image (distroless, amd64/arm64, ghcr.io), Compose example with HTTPS
+- [ ] Postgres storage option
 - [ ] Notifications when an agent answers
 
 ## Later

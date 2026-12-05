@@ -1,0 +1,10 @@
+.git
+.github
+e2e/node_modules
+e2e/.out
+e2e/.bin
+e2e/test-results
+e2e/playwright-report
+dist
+peitho-data
+coverage.out

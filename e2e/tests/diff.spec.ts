@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { diffDecks, demoV1Subtitle, demoV2Subtitle, webhookSink } from '../global-setup';
+import { diffDecks, demoV1Subtitle, demoV2Subtitle, lookDecks, webhookSink } from '../global-setup';
 
 const server = 'http://127.0.0.1:8799';
 let deck = 4;
@@ -88,4 +88,40 @@ test('the version webhook sums up the changes and links to them', async () => {
     .toBe(true);
   expect(hook.changes).toBe('3 slides changed: cover, chiffre, fin');
   expect(hook.diffUrl).toBe(`${server}/d/${deck}/diff?from=1&to=2`);
+});
+
+test('the overlay lays one version over the other, pixel on pixel', async ({ page }) => {
+  await page.goto(`${server}/d/${deck}/diff?slide=cover`);
+  await expect(page.locator('[data-styles]')).toHaveCount(0); // only the text changed
+  await page.locator('[data-view=overlay]').click();
+  await expect(page).toHaveURL(/view=overlay&blend=difference/);
+  const over = page.locator('.pd-overlay iframe[data-side=to]');
+  await expect(over).toHaveCSS('mix-blend-mode', 'difference');
+  await expect(page.locator('.pd-overlay iframe[data-side=from]')).toHaveAttribute('src', /side=from&marks=0#\/cover$/);
+  await expect(page.locator('#pd-mix')).toBeDisabled();
+
+  await page.locator('[data-blend=fade]').click();
+  await expect(over).toHaveCSS('mix-blend-mode', 'normal');
+  await page.locator('#pd-mix').fill('20');
+  await expect(over).toHaveCSS('opacity', '0.2');
+
+  await page.locator('[data-blend=swipe]').click();
+  await page.locator('#pd-mix').fill('70');
+  await expect(over).toHaveCSS('clip-path', 'inset(0px 0px 0px 70%)');
+  await expect(page.locator('.pd-handle')).toBeVisible();
+  await expect(page.locator('[data-overlay-help]')).toHaveText('v1 on the left of the line, v2 on the right.');
+
+  await page.locator('[data-view=side]').click();
+  await expect(page.locator('.pd-panes iframe')).toHaveCount(2);
+});
+
+test('a theme change is caught even when no text changed', async ({ page, request }, info) => {
+  const look = lookDecks[info.project.name] ?? 10;
+  const d = await (await request.get(`${server}/api/decks/${look}/diff`)).json();
+  expect(d.stylesChanged).toBe(true);
+  expect(d.summaryText).toBe('no text change, but the look changed (theme or styles)');
+  await page.goto(`${server}/d/${look}/diff`);
+  await page.locator('[data-styles]').click();
+  await expect(page.locator('.pd-overlay[data-blend=difference]')).toBeVisible();
+  await expect(page).toHaveURL(/view=overlay/);
 });

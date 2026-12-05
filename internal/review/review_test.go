@@ -84,3 +84,37 @@ func TestRecipients(t *testing.T) {
 		t.Errorf("without sign-in: %v", got)
 	}
 }
+
+func TestDiffTellsWhenStylesChanged(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Service{Store: st}
+	publish := func(id int, md string) int {
+		t.Helper()
+		res, err := s.Publish(PublishRequest{DeckID: id, Files: map[string][]byte{"slides.md": []byte(md)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Deck.ID
+	}
+	id := publish(0, "---\ntitle: Q3\n---\n\n# Hello\n")
+	publish(id, "---\ntitle: Q3\n---\n\n# Hello there\n")
+	publish(id, "---\ntitle: Q3\ntheme: nyx\n---\n\n# Hello there\n")
+	for _, c := range []struct {
+		from, to int
+		want     bool
+	}{{1, 2, false}, {2, 3, true}, {1, 3, true}} {
+		d, err := s.Diff(id, c.from, c.to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.StylesChanged != c.want {
+			t.Errorf("v%d → v%d: stylesChanged = %v", c.from, c.to, d.StylesChanged)
+		}
+		if c.from == 2 && d.SummaryText != "no text change, but the look changed (theme or styles)" {
+			t.Errorf("theme only: %q", d.SummaryText)
+		}
+	}
+}

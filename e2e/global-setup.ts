@@ -208,6 +208,9 @@ export const reviewDecks: Record<string, number> = { chromium: 1, firefox: 2, we
 /** Decks with two versions (the demo before and after its review), one per browser, for the diff view. */
 export const diffDecks: Record<string, number> = { chromium: 4, firefox: 5, webkit: 6 };
 
+/** Decks whose v2 only changes the theme (the look, not the text), one per browser. */
+export const lookDecks: Record<string, number> = { chromium: 10, firefox: 11, webkit: 12 };
+
 /** Decks for the live (real-time) tests, one per browser. */
 export const liveDecks: Record<string, number> = { chromium: 7, firefox: 8, webkit: 9 };
 
@@ -259,6 +262,13 @@ async function startReviewServer(peitho: string, deck: string) {
   publishDiffDecks(peitho);
   for (let i = 0; i < Object.keys(liveDecks).length; i++) {
     execFileSync(peitho, ['publish', deck, '--server', reviewServer, '--new', '-m', 'e2e'], { stdio: 'inherit' });
+  }
+  const look = join(out, 'look-v2');
+  cpSync(join(root, 'examples', 'demo'), look, { recursive: true });
+  writeFileSync(join(look, 'slides.md'), readFileSync(join(look, 'slides.md'), 'utf8').replace(/^theme: .*$/m, 'theme: nyx'));
+  for (const id of Object.values(lookDecks)) {
+    execFileSync(peitho, ['publish', join(root, 'examples', 'demo', 'slides.md'), '--server', reviewServer, '--new', '-m', 'First draft'], { stdio: 'inherit' });
+    execFileSync(peitho, ['publish', join(look, 'slides.md'), '--server', reviewServer, '--deck', String(id), '-m', 'Dark theme'], { stdio: 'inherit' });
   }
   return async () => {
     proc.kill();

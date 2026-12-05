@@ -10,6 +10,9 @@
     mode: ["slides", "text", "markdown"].indexOf(q.get("mode")) >= 0 ? q.get("mode") : "slides",
     slide: q.get("slide") || "",
     marks: q.get("marks") !== "0",
+    view: q.get("view") === "overlay" ? "overlay" : "side",
+    blend: ["difference", "fade", "swipe"].indexOf(q.get("blend")) >= 0 ? q.get("blend") : "difference",
+    mix: 50,
     only: false,
     diff: null
   };
@@ -45,6 +48,7 @@
     if (state.mode !== "slides") p.set("mode", state.mode);
     if (state.slide) p.set("slide", state.slide);
     if (!state.marks) p.set("marks", "0");
+    if (state.view === "overlay") { p.set("view", "overlay"); p.set("blend", state.blend); }
     history.replaceState(null, "", location.pathname + "?" + p.toString());
   }
 
@@ -139,13 +143,58 @@
     ]);
   }
 
+  function frameSrc(side, slide, marks) {
+    var d = state.diff;
+    var id = side === "from" ? (slide.fromId || slide.id) : slide.id;
+    return cfg.base + "/diff/frame?from=" + d.from.number + "&to=" + d.to.number + "&side=" + side + (marks ? "" : "&marks=0") + "#/" + encodeURIComponent(id);
+  }
+
+  // overlay stacks the two renderings of a slide, pixel on pixel: in
+  // "difference" mode identical pixels turn black and every change lights
+  // up, whatever caused it (text, theme, CSS, image); "fade" and "swipe"
+  // go from one version to the other.
+  function overlay(s) {
+    var d = state.diff;
+    if (!(s.from > 0 && s.to > 0)) {
+      return el("p", { class: "pd-muted", text: s.from > 0 ? "This slide was removed: nothing to lay over." : "This slide is new: nothing to lay over." });
+    }
+    var under = el("iframe", { src: frameSrc("from", s, false), title: "Slide " + s.id + " in v" + d.from.number, sandbox: "allow-scripts", "data-side": "from", tabindex: "-1" });
+    var over = el("iframe", { src: frameSrc("to", s, false), title: "Slide " + s.id + " in v" + d.to.number, sandbox: "allow-scripts", "data-side": "to", class: "pd-over", tabindex: "-1" });
+    var handle = el("div", { class: "pd-handle", "aria-hidden": "true" });
+    var stage = el("div", { class: "pd-frame pd-overlay", "data-blend": state.blend }, [under, over, handle]);
+    function apply() {
+      over.style.opacity = state.blend === "fade" ? String(state.mix / 100) : "";
+      over.style.clipPath = state.blend === "swipe" ? "inset(0 0 0 " + state.mix + "%)" : "";
+      handle.style.left = state.mix + "%";
+    }
+    apply();
+    var range = el("input", { type: "range", min: "0", max: "100", value: String(state.mix), id: "pd-mix", "aria-label": state.blend === "fade" ? "v" + d.from.number + " to v" + d.to.number : "Swipe position", disabled: state.blend === "difference" });
+    range.addEventListener("input", function () { state.mix = parseInt(range.value, 10); apply(); });
+    var blends = el("div", { class: "pd-seg", role: "group", "aria-label": "Overlay mode" }, [["difference", "Difference"], ["fade", "Fade"], ["swipe", "Swipe"]].map(function (b) {
+      return el("button", { type: "button", "data-blend": b[0], "aria-pressed": state.blend === b[0] ? "true" : "false", onclick: function () { state.blend = b[0]; render(); } }, [b[1]]);
+    }));
+    var help = {
+      difference: "Black means identical. Everything that lights up changed: text, layout, colors, fonts, images.",
+      fade: "Slide from v" + d.from.number + " (left) to v" + d.to.number + " (right).",
+      swipe: "v" + d.from.number + " on the left of the line, v" + d.to.number + " on the right."
+    }[state.blend];
+    return el("div", { class: "pd-overlay-box" }, [
+      el("div", { class: "pd-overlay-bar" }, [blends, el("label", { class: "pd-mix", for: "pd-mix" }, [el("span", { text: "v" + d.from.number }), range, el("span", { text: "v" + d.to.number })])]),
+      stage,
+      el("p", { class: "pd-muted pd-overlay-help", "data-overlay-help": "", text: help })
+    ]);
+  }
+
   function slidesView() {
     var s = current();
     if (!s) return [el("p", { class: "pd-muted", text: "This deck has no slides." })];
     var rows = changeRows(s);
+    var views = el("div", { class: "pd-seg", role: "group", "aria-label": "Compare as" }, [["side", "Side by side"], ["overlay", "Overlay"]].map(function (v) {
+      return el("button", { type: "button", "data-view": v[0], "aria-pressed": state.view === v[0] ? "true" : "false", onclick: function () { state.view = v[0]; render(); } }, [v[1]]);
+    }));
     return [
-      el("h1", {}, ["Slide " + (s.to || s.from) + " · " + s.title, el("code", { text: "#" + s.id })]),
-      el("div", { class: "pd-panes" }, [frame("from", s), frame("to", s)]),
+      el("div", { class: "pd-slidehead" }, [el("h1", {}, ["Slide " + (s.to || s.from) + " · " + s.title, el("code", { text: "#" + s.id })]), views]),
+      state.view === "overlay" ? overlay(s) : el("div", { class: "pd-panes" }, [frame("from", s), frame("to", s)]),
       el("section", { class: "pd-card", "aria-label": "Changes on this slide" }, [el("h2", { text: "What changed on this slide" })].concat(
         rows.length ? rows : [el("p", { class: "pd-muted", text: s.status === "moved" ? "The slide moved from position " + s.from + " to " + s.to + "; its content did not change." : "Nothing changed on this slide." })]
       ))
@@ -269,6 +318,9 @@
       chips.push(el("span", { class: "pd-chip ok", text: [resolved ? resolved + (resolved > 1 ? " comments" : " comment") + " resolved" : "", applied ? applied + (applied > 1 ? " edits" : " edit") + " applied" : ""].filter(Boolean).join(" · ") }));
     }
 
+    if (d.stylesChanged) {
+      chips.push(el("button", { type: "button", class: "pd-chip mod pd-styles", "data-styles": "", title: "Theme, colors, fonts or CSS changed: compare the slides pixel by pixel", onclick: function () { state.mode = "slides"; state.view = "overlay"; state.blend = "difference"; render(); }, text: "Look changed · overlay" }));
+    }
     var tabs = el("div", { class: "pd-tabs", role: "tablist", "aria-label": "Diff view" }, [["slides", "Slides"], ["text", "Text"], ["markdown", "Markdown"]].map(function (t) {
       return el("button", { type: "button", role: "tab", "aria-selected": state.mode === t[0] ? "true" : "false", "data-mode": t[0], onclick: function () { state.mode = t[0]; render(); } }, [t[1]]);
     }));

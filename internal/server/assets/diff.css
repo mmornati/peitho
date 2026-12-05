@@ -107,3 +107,21 @@ del.pd-del { background: var(--del-bg); color: var(--del-fg); border-radius: 3px
   .pd-marks { margin-left: 0; }
 }
 .pd-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.pd-slidehead { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pd-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; }
+.pd-seg button { border: 0; background: none; min-height: 36px; padding: 0 12px; font: inherit; font-size: 13px; color: var(--ink); cursor: pointer; }
+.pd-seg button + button { border-left: 1px solid var(--line); }
+.pd-seg button[aria-pressed=true] { background: var(--ink); color: #fff; }
+.pd-overlay-box { display: flex; flex-direction: column; gap: 10px; }
+.pd-overlay-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pd-mix { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.pd-mix input { width: 180px; accent-color: #c2410c; }
+.pd-mix input:disabled { opacity: .4; }
+.pd-overlay { background: #000; }
+.pd-overlay iframe { pointer-events: none; }
+.pd-overlay[data-blend=difference] .pd-over { mix-blend-mode: difference; }
+.pd-handle { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #c2410c; box-shadow: 0 0 0 1px rgba(255,255,255,.7); display: none; }
+.pd-overlay[data-blend=swipe] .pd-handle { display: block; }
+.pd-overlay-help { margin: 0; font-size: 13px; }
+button.pd-chip { cursor: pointer; font: inherit; }

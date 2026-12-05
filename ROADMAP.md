@@ -37,5 +37,5 @@ Peitho is built in small, usable steps. Each version is useful on its own.
 
 ## Later
 
-- [ ] Pixel diff of rendered slides (screenshots), for CSS and theme changes
+- [x] Visual diff of rendered slides: overlay (difference, fade, swipe) and detection of theme and style changes
 - [x] Slidev-compatible input: per-slide frontmatter, notes, layouts mapped, `peitho convert`

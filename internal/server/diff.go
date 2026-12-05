@@ -131,6 +131,9 @@ const (
 func frameCSS(res *review.Diff, side string, marks bool) string {
 	var b strings.Builder
 	b.WriteString(".pt-controls,.pt-progress,.pt-help,.pt-overview,.pt-notes-panel{display:none!important}")
+	// Still frames: an animation caught at different moments would show up
+	// as a change in the overlay.
+	b.WriteString("*,*::before,*::after{animation:none!important;transition:none!important}")
 	if !marks {
 		return b.String()
 	}

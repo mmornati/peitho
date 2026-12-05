@@ -48,6 +48,7 @@ Presence lives in the memory of the server. With several instances behind a load
 From version 2 on, the deck view has a **Changes** button, and the dashboard a *changes* link. They open `/d/<id>/diff`, which compares two versions (by default the latest and the one before; pick any pair in the header):
 
 - **Slides**: the old and the new version of a slide side by side, as they are rendered. Added elements are outlined in blue (dashed), changed ones in ochre, and on the old side what was removed or rewritten in terracotta. The slide list shows which slides changed, were added, removed or moved; *Only changed* hides the others.
+  Switch to **Overlay** to lay the new rendering over the old one, pixel on pixel: in *Difference* mode identical pixels turn black and everything that changed lights up, whatever caused it (text, layout, theme, colors, fonts, CSS, images); *Fade* and *Swipe* go from one version to the other with a slider. When the theme or the styles changed, which the text diff cannot see, the header says *Look changed · overlay* and opens it.
 - **Text**: a word diff of every changed element, slide by slide.
 - **Markdown**: the line diff of the source, like `git diff`. Click a hunk to open its slide.
 
@@ -57,7 +58,7 @@ The side panel shows the version message, and the comments and text edits that t
 
 Elements are matched on their text first, then on their id: when a paragraph is added above another one, the second one becomes `p2` but is shown as *moved, text unchanged*, not as rewritten.
 
-The same diff is available as JSON (`GET /api/decks/<id>/diff?from=1&to=2`), from the CLI and from MCP:
+The same diff is available as JSON (`GET /api/decks/<id>/diff?from=1&to=2`, with `stylesChanged` when the look changed), from the CLI and from MCP:
 
 ```sh
 peitho diff 1               # latest version against the one before

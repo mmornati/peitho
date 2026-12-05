@@ -123,6 +123,9 @@ func printDiff(w io.Writer, d *review.Diff, source bool, link string) {
 	for _, f := range d.Files {
 		fmt.Fprintf(w, "file %s: %s\n", f.Status, f.Path)
 	}
+	if d.StylesChanged {
+		fmt.Fprintf(w, "the look changed (theme, colors, fonts or CSS): compare the slides pixel by pixel at %s&view=overlay\n", link)
+	}
 	fmt.Fprintln(w, link)
 	if source && len(d.Source.Hunks) > 0 {
 		fmt.Fprintln(w)

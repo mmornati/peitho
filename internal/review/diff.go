@@ -2,7 +2,9 @@ package review
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
+	"regexp"
 	"sort"
 
 	"github.com/mmornati/peitho/internal/deck"
@@ -39,6 +41,10 @@ type Diff struct {
 	// Comments resolved and Edits applied by a version after From, up to To.
 	Comments []store.Comment `json:"comments"`
 	Edits    []store.Edit    `json:"edits"`
+	// StylesChanged tells that the look changed (theme, brand colors, fonts,
+	// CSS) between the two versions, which the text diff does not show:
+	// compare the slides visually (overlay).
+	StylesChanged bool `json:"stylesChanged"`
 }
 
 // DiffContext is the number of unchanged lines shown around a source change.
@@ -91,6 +97,12 @@ func (s *Service) Diff(deckID, from, to int) (*Diff, error) {
 	}
 	for i := range res.Source.Hunks {
 		res.Source.Hunks[i].Slide = slideAt(res.Source.Hunks[i], deckA, deckB)
+	}
+	if res.StylesChanged, err = s.stylesChanged(deckID, from, to); err != nil {
+		return nil, err
+	}
+	if res.StylesChanged && sum.SlidesChanged+sum.SlidesAdded+sum.SlidesRemoved+sum.SlidesMoved == 0 {
+		res.SummaryText = "no text change, but the look changed (theme or styles)"
 	}
 
 	lo, hi := min(from, to), max(from, to)
@@ -187,4 +199,27 @@ func slideOfLine(d *deck.Deck, line int) string {
 		}
 	}
 	return id
+}
+
+var styleBlock = regexp.MustCompile(`(?s)<style[^>]*>(.*?)</style>`)
+
+// stylesChanged compares the style sheets of two built versions.
+func (s *Service) stylesChanged(deckID, a, b int) (bool, error) {
+	htmlA, _, err := s.Store.HTML(deckID, a)
+	if err != nil {
+		return false, err
+	}
+	htmlB, _, err := s.Store.HTML(deckID, b)
+	if err != nil {
+		return false, err
+	}
+	styles := func(h []byte) [32]byte {
+		var all []byte
+		for _, m := range styleBlock.FindAllSubmatch(h, -1) {
+			all = append(all, m[1]...)
+			all = append(all, 0)
+		}
+		return sha256.Sum256(all)
+	}
+	return styles(htmlA) != styles(htmlB), nil
 }

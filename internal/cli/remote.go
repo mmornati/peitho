@@ -76,6 +76,10 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 	issuer := fs.String("oidc-issuer", env("PEITHO_OIDC_ISSUER"), "OpenID Connect issuer: turns on sign-in (e.g. https://accounts.google.com)")
 	clientID := fs.String("oidc-client-id", env("PEITHO_OIDC_CLIENT_ID"), "OIDC client id")
 	clientSecret := fs.String("oidc-client-secret", "", "OIDC client secret (prefer $PEITHO_OIDC_CLIENT_SECRET)")
+	samlMeta := fs.String("saml-metadata", env("PEITHO_SAML_METADATA"), "SAML 2.0 identity provider metadata (URL or file): turns on SAML sign-in instead of OIDC")
+	samlEntity := fs.String("saml-entity-id", env("PEITHO_SAML_ENTITY_ID"), "SAML entity ID of this server (default: <url>/auth/saml/metadata)")
+	samlCert := fs.String("saml-cert", env("PEITHO_SAML_CERT"), "PEM certificate of this server for SAML (default: a self-signed one kept with the data)")
+	samlKey := fs.String("saml-key", env("PEITHO_SAML_KEY"), "PEM private key matching --saml-cert")
 	domains := fs.String("allowed-domains", env("PEITHO_ALLOWED_DOMAINS"), "comma-separated email domains allowed to sign in")
 	emails := fs.String("allowed-emails", env("PEITHO_ALLOWED_EMAILS"), "comma-separated emails allowed to sign in, whatever their domain")
 	admins := fs.String("admins", env("PEITHO_ADMINS"), "comma-separated emails of administrators (see and manage every deck)")
@@ -116,9 +120,10 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 	host, _, _ := net.SplitHostPort(ln.Addr().String())
 	ip := net.ParseIP(host)
 	exposed := ip == nil || !ip.IsLoopback()
-	if exposed && *issuer == "" && !*insecure {
+	sso := *issuer != "" || *samlMeta != ""
+	if exposed && !sso && !*insecure {
 		_ = ln.Close()
-		return usageError("refusing to listen on " + ln.Addr().String() + " without sign-in: set --oidc-issuer (see docs/auth.md), or pass --insecure-no-auth")
+		return usageError("refusing to listen on " + ln.Addr().String() + " without sign-in: set --oidc-issuer or --saml-metadata (see docs/auth.md), or pass --insecure-no-auth")
 	}
 
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
@@ -137,13 +142,14 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 		svc.Notify = wh
 	}
 	var a *auth.Auth
-	if *issuer != "" {
+	if sso {
 		secret := *clientSecret
 		if secret == "" {
 			secret = os.Getenv("PEITHO_OIDC_CLIENT_SECRET")
 		}
 		a, err = auth.New(context.Background(), auth.Config{
 			BaseURL: base, Issuer: *issuer, ClientID: *clientID, ClientSecret: secret,
+			SAMLMetadata: *samlMeta, SAMLEntityID: *samlEntity, SAMLCert: *samlCert, SAMLKey: *samlKey,
 			AllowedDomains: splitList(*domains), AllowedEmails: splitList(*emails), Admins: splitList(*admins),
 			Blobs: st, SessionKey: []byte(os.Getenv("PEITHO_SESSION_KEY")), Log: logger,
 		})
@@ -172,7 +178,11 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stdout, "  data:       %s\n", *data)
 	}
 	if a != nil {
-		fmt.Fprintf(stdout, "  sign-in:    %s\n", *issuer)
+		if *samlMeta != "" {
+			fmt.Fprintf(stdout, "  sign-in:    SAML, %s (this server: %s/auth/saml/metadata)\n", *samlMeta, base)
+		} else {
+			fmt.Fprintf(stdout, "  sign-in:    %s\n", *issuer)
+		}
 	}
 	fmt.Fprintf(stdout, "\nConnect Claude Code: claude mcp add --transport http peitho %s/mcp\n", base)
 	if a != nil {

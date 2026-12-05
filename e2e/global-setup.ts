@@ -44,9 +44,11 @@ export default async function globalSetup() {
   const stopSink = await startWebhookSink();
   const stopOpen = await startReviewServer(peitho, decks.showcase);
   const stopSSO = await startSSOServer(peitho, decks.showcase);
+  const stopSAML = await startSAMLServer(peitho);
   return async () => {
     await stopOpen();
     await stopSSO();
+    await stopSAML();
     await stopSink();
   };
 }
@@ -125,6 +127,33 @@ async function startSSOServer(peitho: string, deck: string) {
   for (let i = 0; i < Object.keys(ssoDecks).length; i++) {
     execFileSync(peitho, ['publish', deck, '--server', ssoServer, '--new', '-m', 'e2e'], { stdio: 'inherit', env });
   }
+  return async () => {
+    proc.kill();
+    idp.kill();
+  };
+}
+
+export const samlServer = 'http://127.0.0.1:8794';
+export const fakeSAML = 'http://127.0.0.1:8795';
+
+/** Starts a fake SAML identity provider and "peitho serve" signing in with it. */
+async function startSAMLServer(peitho: string) {
+  const idpBin = resolve(__dirname, '.bin', process.platform === 'win32' ? 'fakesaml.exe' : 'fakesaml');
+  execFileSync('go', ['build', '-o', idpBin, './internal/auth/fakesaml/cmd'], { cwd: root, stdio: 'inherit' });
+  const idpLog = openSync(join(out, 'fakesaml.log'), 'w');
+  const idp = spawn(idpBin, ['-addr', '127.0.0.1:8795'], { stdio: ['ignore', idpLog, idpLog] });
+  await waitFor(`${fakeSAML}/metadata`, idp, 'fake SAML identity provider');
+
+  const data = join(out, 'saml-data');
+  mkdirSync(data, { recursive: true });
+  const log = openSync(join(out, 'saml-server.log'), 'w');
+  const proc = spawn(
+    peitho,
+    ['serve', '--addr', '127.0.0.1:8794', '--data', data, '--url', samlServer, '--saml-metadata', `${fakeSAML}/metadata`,
+      '--allowed-domains', 'example.com'],
+    { stdio: ['ignore', log, log] },
+  );
+  await waitFor(`${samlServer}/healthz`, proc, 'peitho serve with SAML');
   return async () => {
     proc.kill();
     idp.kill();

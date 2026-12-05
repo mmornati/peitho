@@ -72,7 +72,11 @@ func (s *Server) Handler() http.Handler {
 	if s.auth != nil {
 		h = s.auth.Middleware(h)
 	}
-	return http.NewCrossOriginProtection().Handler(s.logRequests(h))
+	cop := http.NewCrossOriginProtection()
+	// The SAML identity provider posts its answer from its own site; the
+	// answer is signed and bound to the browser's pending request.
+	cop.AddInsecureBypassPattern("POST /auth/saml/acs")
+	return cop.Handler(s.logRequests(h))
 }
 
 func (s *Server) routes(mcp http.Handler) {

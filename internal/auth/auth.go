@@ -1,5 +1,6 @@
 // Package auth signs people in with an OpenID Connect provider (Google
-// Workspace, Microsoft Entra ID, Okta, Keycloak...), keeps browser sessions,
+// Workspace, Microsoft Entra ID, Okta, Keycloak...) or a SAML 2.0 identity
+// provider (ADFS, Entra ID, Okta, Shibboleth...), keeps browser sessions,
 // issues tokens for the peitho CLI and acts as the OAuth 2.1 authorization
 // server of the MCP endpoint, so that Claude Code, VS Code or any MCP client
 // signs in with the same SSO.
@@ -32,6 +33,15 @@ type Config struct {
 	Issuer       string
 	ClientID     string
 	ClientSecret string
+	// SAMLMetadata turns on SAML 2.0 sign-in instead of OIDC: the metadata
+	// of the identity provider, as an http(s) URL or a file path.
+	SAMLMetadata string
+	// SAMLEntityID is the entity ID of this server (default: the URL of its
+	// metadata, <BaseURL>/auth/saml/metadata).
+	SAMLEntityID string
+	// SAMLCert and SAMLKey are PEM files of the key pair of this server.
+	// Empty: a key pair created on first use and kept in Blobs.
+	SAMLCert, SAMLKey string
 	// AllowedDomains restricts sign-in to these email domains (example.com).
 	AllowedDomains []string
 	// AllowedEmails lets these addresses in, whatever their domain.
@@ -64,6 +74,7 @@ type Auth struct {
 	sign     signer
 	oauth    oauth2.Config
 	verifier *oidc.IDTokenVerifier
+	saml     *samlSP
 	tokens   *tokenStore
 	log      *slog.Logger
 
@@ -78,15 +89,44 @@ var consentTmpl = template.Must(template.New("consent").Parse(consentSrc))
 
 // New discovers the provider and prepares the service.
 func New(ctx context.Context, cfg Config) (*Auth, error) {
-	if cfg.Issuer == "" || cfg.ClientID == "" {
+	switch {
+	case cfg.SAMLMetadata != "" && cfg.Issuer != "":
+		return nil, errors.New("choose OIDC or SAML sign-in, not both")
+	case cfg.SAMLMetadata == "" && (cfg.Issuer == "" || cfg.ClientID == ""):
 		return nil, errors.New("OIDC needs an issuer and a client id")
-	}
-	if cfg.BaseURL == "" {
-		return nil, errors.New("OIDC needs the public URL of the server (--url)")
+	case cfg.BaseURL == "":
+		return nil, errors.New("sign-in needs the public URL of the server (--url)")
+	case cfg.Blobs == nil:
+		return nil, errors.New("auth: no blob store")
 	}
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
 	}
+	key, err := loadOrCreateKey(cfg.Blobs, cfg.SessionKey)
+	if err != nil {
+		return nil, err
+	}
+	base := strings.TrimRight(cfg.BaseURL, "/")
+	a := &Auth{
+		cfg: cfg, base: base, secure: strings.HasPrefix(base, "https://"), sign: signer{key},
+		tokens: newTokenStore(cfg.Blobs), log: cfg.Log, codes: map[string]*authCode{},
+	}
+	if cfg.SAMLMetadata != "" {
+		if a.saml, err = newSAML(ctx, a); err != nil {
+			return nil, err
+		}
+	} else if err := a.discoverOIDC(ctx); err != nil {
+		return nil, err
+	}
+	if len(cfg.AllowedDomains) == 0 && len(cfg.AllowedEmails) == 0 {
+		a.log.Warn("no --allowed-domains or --allowed-emails: any account of the provider can sign in")
+	}
+	return a, nil
+}
+
+// discoverOIDC reads the configuration of the OpenID Connect provider.
+func (a *Auth) discoverOIDC(ctx context.Context) error {
+	cfg := a.cfg
 	if cfg.HTTPClient != nil {
 		ctx = oidc.ClientContext(ctx, cfg.HTTPClient)
 	}
@@ -98,43 +138,32 @@ func New(ctx context.Context, cfg Config) (*Auth, error) {
 			break
 		}
 		if delay > 8*time.Second {
-			return nil, fmt.Errorf("OIDC discovery for %s: %w", cfg.Issuer, err)
+			return fmt.Errorf("OIDC discovery for %s: %w", cfg.Issuer, err)
 		}
-		cfg.Log.Warn("OIDC provider not reachable yet, retrying", "issuer", cfg.Issuer, "err", err)
+		a.log.Warn("OIDC provider not reachable yet, retrying", "issuer", cfg.Issuer, "err", err)
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return ctx.Err()
 		case <-time.After(delay):
 		}
 	}
-	if cfg.Blobs == nil {
-		return nil, errors.New("auth: no blob store")
+	a.oauth = oauth2.Config{
+		ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, Endpoint: provider.Endpoint(),
+		RedirectURL: a.base + "/auth/callback", Scopes: []string{oidc.ScopeOpenID, "email", "profile"},
 	}
-	tokens := newTokenStore(cfg.Blobs)
-	key, err := loadOrCreateKey(cfg.Blobs, cfg.SessionKey)
-	if err != nil {
-		return nil, err
-	}
-	base := strings.TrimRight(cfg.BaseURL, "/")
-	a := &Auth{
-		cfg: cfg, base: base, secure: strings.HasPrefix(base, "https://"), sign: signer{key},
-		oauth: oauth2.Config{
-			ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, Endpoint: provider.Endpoint(),
-			RedirectURL: base + "/auth/callback", Scopes: []string{oidc.ScopeOpenID, "email", "profile"},
-		},
-		verifier: provider.Verifier(&oidc.Config{ClientID: cfg.ClientID}),
-		tokens:   tokens, log: cfg.Log, codes: map[string]*authCode{},
-	}
-	if len(cfg.AllowedDomains) == 0 && len(cfg.AllowedEmails) == 0 {
-		a.log.Warn("no --allowed-domains or --allowed-emails: any account of the provider can sign in")
-	}
-	return a, nil
+	a.verifier = provider.Verifier(&oidc.Config{ClientID: cfg.ClientID})
+	return nil
 }
 
 // Routes registers the sign-in, CLI and OAuth endpoints.
 func (a *Auth) Routes(m *http.ServeMux) {
 	m.HandleFunc("GET /auth/login", a.login)
-	m.HandleFunc("GET /auth/callback", a.callback)
+	if a.saml != nil {
+		m.HandleFunc("GET /auth/saml/metadata", a.samlMetadata)
+		m.HandleFunc("POST /auth/saml/acs", a.samlACS)
+	} else {
+		m.HandleFunc("GET /auth/callback", a.callback)
+	}
 	m.HandleFunc("POST /auth/logout", a.logout)
 	m.HandleFunc("GET /auth/me", a.me)
 	m.HandleFunc("GET /auth/cli", a.cliConsent)
@@ -213,6 +242,10 @@ func LoginURL(next string) string {
 }
 
 func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
+	if a.saml != nil {
+		a.samlLogin(w, r)
+		return
+	}
 	p := pendingLogin{
 		State: randomString(24), Nonce: randomString(24), Verifier: oauth2.GenerateVerifier(),
 		Next: safeNext(r.URL.Query().Get("next")), Expires: time.Now().Add(loginTTL).Unix(),
@@ -281,18 +314,25 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 		a.page(w, http.StatusForbidden, "Sign-in refused", "This email address is not verified.", "")
 		return
 	}
-	if !a.allowed(claims.Email) {
-		a.page(w, http.StatusForbidden, "Sign-in refused", claims.Email+" is not allowed on this server. Ask its administrator.", "")
+	a.signIn(w, r, claims.Email, claims.Name, p.Next)
+}
+
+// signIn opens a browser session for an email the provider vouched for,
+// if this server lets it in, and goes on to next.
+func (a *Auth) signIn(w http.ResponseWriter, r *http.Request, email, name, next string) {
+	if !a.allowed(email) {
+		a.page(w, http.StatusForbidden, "Sign-in refused", email+" is not allowed on this server. Ask its administrator.", "")
 		return
 	}
-	v, err := a.sign.encode(session{Email: access.NormalizeEmail(claims.Email), Name: claims.Name, Expires: time.Now().Add(sessionTTL).Unix()})
+	email = access.NormalizeEmail(email)
+	v, err := a.sign.encode(session{Email: email, Name: name, Expires: time.Now().Add(sessionTTL).Unix()})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	a.setCookie(w, sessionCookie, v, sessionTTL)
-	a.log.Info("signed in", "email", access.NormalizeEmail(claims.Email))
-	http.Redirect(w, r, safeNext(p.Next), http.StatusFound) //nolint:gosec // G710: a local path from the signed login cookie, checked by safeNext
+	a.log.Info("signed in", "email", email)
+	http.Redirect(w, r, safeNext(next), http.StatusFound) //nolint:gosec // G710: a local path from a signed cookie, checked by safeNext
 }
 
 func (a *Auth) logout(w http.ResponseWriter, r *http.Request) {

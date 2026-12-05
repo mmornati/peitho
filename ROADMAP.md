@@ -24,6 +24,7 @@ Peitho is built in small, usable steps. Each version is useful on its own.
 ## v0.3: sharing beyond one machine
 
 - [x] Sign-in with OIDC (Google Workspace, Entra ID, Okta, Keycloak...), allowed domains and admins
+- [x] Sign-in with SAML 2.0 (ADFS, Entra ID, Okta, Shibboleth...), as an alternative to OIDC
 - [x] Roles per deck (viewer, commenter, editor, owner) and sharing from the review panel
 - [x] `peitho login` for the CLI
 - [x] OAuth 2.1 on the MCP server with the same SSO (dynamic client registration, PKCE, refresh token rotation)
@@ -35,6 +36,5 @@ Peitho is built in small, usable steps. Each version is useful on its own.
 
 ## Later
 
-- [ ] SAML
 - [ ] Pixel diff of rendered slides (screenshots), for CSS and theme changes
 - [x] Slidev-compatible input: per-slide frontmatter, notes, layouts mapped, `peitho convert`

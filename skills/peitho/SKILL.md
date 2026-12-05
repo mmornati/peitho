@@ -39,3 +39,5 @@ When the user asks to "fix deck N" and the `peitho` MCP server is available:
 3. Apply each pending edit exactly (an edit's `sid` tells you the element), unless it is clearly wrong.
 4. Publish: `peitho publish <deck.md>` in the deck folder, or the `publish_deck` tool.
 5. `resolve_comment` each addressed comment with a one-line reply saying what changed; `set_edit_status` each edit (`applied` or `rejected` with a note). Use `reply_comment` to ask when a comment is unclear.
+
+If the server uses sign-in: a tool error saying you are only viewer or commenter means the user lacks the editor role on that deck (ask the owner to share it). If `peitho publish` answers that you need to sign in, ask the user to run `peitho login --server <url>`: it opens a browser and cannot be done for them.

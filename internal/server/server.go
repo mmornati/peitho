@@ -16,6 +16,10 @@ import (
 	"strings"
 	"time"
 
+	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
+
+	"github.com/mmornati/peitho/internal/access"
+	"github.com/mmornati/peitho/internal/auth"
 	"github.com/mmornati/peitho/internal/review"
 	"github.com/mmornati/peitho/internal/store"
 )
@@ -38,21 +42,28 @@ const MaxUpload = store.MaxSourceSize + (1 << 20)
 
 // Server serves the review UI and API.
 type Server struct {
-	svc *review.Service
-	log *slog.Logger
-	mux *http.ServeMux
+	svc  *review.Service
+	log  *slog.Logger
+	mux  *http.ServeMux
+	auth *auth.Auth // nil: no authentication (local, single user)
 }
 
-// New creates a server. mcp, when not nil, is mounted on /mcp.
-func New(svc *review.Service, log *slog.Logger, mcp http.Handler) *Server {
-	s := &Server{svc: svc, log: log, mux: http.NewServeMux()}
+// New creates a server. mcp, when not nil, is mounted on /mcp. a, when not
+// nil, turns on sign-in: every page and API call then needs a user with the
+// right role on the deck, and /mcp needs an OAuth or CLI bearer token.
+func New(svc *review.Service, log *slog.Logger, mcp http.Handler, a *auth.Auth) *Server {
+	s := &Server{svc: svc, log: log, mux: http.NewServeMux(), auth: a}
 	s.routes(mcp)
 	return s
 }
 
 // Handler returns the HTTP handler, protected against cross-origin requests.
 func (s *Server) Handler() http.Handler {
-	return http.NewCrossOriginProtection().Handler(s.logRequests(s.mux))
+	h := http.Handler(s.mux)
+	if s.auth != nil {
+		h = s.auth.Middleware(h)
+	}
+	return http.NewCrossOriginProtection().Handler(s.logRequests(h))
 }
 
 func (s *Server) routes(mcp http.Handler) {
@@ -75,6 +86,16 @@ func (s *Server) routes(mcp http.Handler) {
 	m.HandleFunc("GET /api/decks/{id}/edits", s.listEdits)
 	m.HandleFunc("POST /api/decks/{id}/edits", s.addEdit)
 	m.HandleFunc("POST /api/decks/{id}/edits/{eid}/status", s.setEditStatus)
+	m.HandleFunc("GET /api/decks/{id}/sharing", s.getSharing)
+	m.HandleFunc("PUT /api/decks/{id}/sharing", s.setSharing)
+	if s.auth != nil {
+		s.auth.Routes(m)
+		if mcp != nil {
+			mcp = mcpauth.RequireBearerToken(s.auth.TokenVerifier(), &mcpauth.RequireBearerTokenOptions{
+				ResourceMetadataURL: s.auth.ResourceMetadataURL(),
+			})(mcp)
+		}
+	}
 	if mcp != nil {
 		m.Handle("/mcp", mcp)
 	}
@@ -109,8 +130,12 @@ func (s *Server) logRequests(next http.Handler) http.Handler {
 
 // ---- pages
 
-func (s *Server) dashboard(w http.ResponseWriter, _ *http.Request) {
-	decks, err := s.svc.Store.Decks()
+func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.signedIn(w, r, true)
+	if !ok {
+		return
+	}
+	decks, err := s.visibleDecks(u)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -118,24 +143,30 @@ func (s *Server) dashboard(w http.ResponseWriter, _ *http.Request) {
 	type row struct {
 		store.Deck
 		Open, Pending int
+		Role          string
 	}
-	rows := []row{}
+	data := struct {
+		Rows []row
+		User *access.User
+		Auth bool
+	}{Rows: []row{}, User: u, Auth: s.auth != nil}
 	for _, d := range decks {
 		c, _ := s.svc.Store.Comments(d.ID, store.StatusOpen)
 		e, _ := s.svc.Store.Edits(d.ID, store.EditPending)
-		rows = append(rows, row{Deck: d, Open: len(c), Pending: len(e)})
+		data.Rows = append(data.Rows, row{Deck: d, Open: len(c), Pending: len(e), Role: access.RoleOf(u, &d).String()})
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := dashboardTmpl.Execute(w, rows); err != nil {
+	if err := dashboardTmpl.Execute(w, data); err != nil {
 		s.log.Error("dashboard", "err", err)
 	}
 }
 
 func (s *Server) viewDeck(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.deckID(w, r)
+	d, u, ok := s.deckFor(w, r, access.Viewer, true)
 	if !ok {
 		return
 	}
+	id := d.ID
 	version := 0
 	if v := r.PathValue("version"); v != "" {
 		n, err := strconv.Atoi(v)
@@ -145,11 +176,6 @@ func (s *Server) viewDeck(w http.ResponseWriter, r *http.Request) {
 		}
 		version = n
 	}
-	d, err := s.svc.Store.Deck(id)
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
 	html, n, err := s.svc.Store.HTML(id, version)
 	if err != nil {
 		s.fail(w, err)
@@ -158,6 +184,7 @@ func (s *Server) viewDeck(w http.ResponseWriter, r *http.Request) {
 	cfg, _ := json.Marshal(map[string]any{
 		"deck": id, "version": n, "latest": d.Latest(), "title": d.Title,
 		"api": fmt.Sprintf("/api/decks/%d", id), "base": fmt.Sprintf("/d/%d", id),
+		"auth": s.auth != nil, "user": u, "role": access.RoleOf(u, d).String(),
 	})
 	inject := "<script>window.PEITHO_REVIEW=" + string(cfg) + ";</script>\n<style>" + reviewCSS + "</style>\n<script>" + reviewJS + "</script>\n</body>"
 	out := bytes.Replace(html, []byte("</body>"), []byte(inject), 1)
@@ -171,10 +198,11 @@ func (s *Server) viewDeck(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) rawDeck(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.deckID(w, r)
+	d, _, ok := s.deckFor(w, r, access.Viewer, true)
 	if !ok {
 		return
 	}
+	id := d.ID
 	html, n, err := s.svc.Store.HTML(id, 0)
 	if err != nil {
 		s.fail(w, err)
@@ -191,8 +219,12 @@ func (s *Server) rawDeck(w http.ResponseWriter, r *http.Request) {
 
 // ---- API
 
-func (s *Server) listDecks(w http.ResponseWriter, _ *http.Request) {
-	decks, err := s.svc.Store.Decks()
+func (s *Server) listDecks(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.signedIn(w, r, false)
+	if !ok {
+		return
+	}
+	decks, err := s.visibleDecks(u)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -201,23 +233,19 @@ func (s *Server) listDecks(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) getDeck(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.deckID(w, r)
+	d, _, ok := s.deckFor(w, r, access.Viewer, false)
 	if !ok {
-		return
-	}
-	d, err := s.svc.Store.Deck(id)
-	if err != nil {
-		s.fail(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, d)
 }
 
 func (s *Server) getSource(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.deckID(w, r)
+	d, _, ok := s.deckFor(w, r, access.Viewer, false)
 	if !ok {
 		return
 	}
+	id := d.ID
 	v, _ := strconv.Atoi(r.URL.Query().Get("version"))
 	z, n, err := s.svc.Store.Source(id, v)
 	if err != nil {
@@ -233,13 +261,25 @@ func (s *Server) getSource(w http.ResponseWriter, r *http.Request) {
 // publish accepts multipart/form-data with fields source (zip file), entry,
 // author and message.
 func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
-	deckID := 0
+	deckID, owner := 0, ""
+	author := r.FormValue("author")
 	if r.PathValue("id") != "" {
-		id, ok := s.deckID(w, r)
+		d, u, ok := s.deckFor(w, r, access.Editor, false)
 		if !ok {
 			return
 		}
-		deckID = id
+		deckID = d.ID
+		if u != nil {
+			author = u.Display()
+		}
+	} else {
+		u, ok := s.signedIn(w, r, false)
+		if !ok {
+			return
+		}
+		if u != nil {
+			owner, author = u.Email, u.Display()
+		}
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, MaxUpload)
 	// The body is already capped by MaxBytesReader above.
@@ -265,7 +305,7 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.svc.Publish(review.PublishRequest{
 		DeckID: deckID, Files: files, Entry: r.FormValue("entry"),
-		Author: r.FormValue("author"), Message: r.FormValue("message"),
+		Author: author, Message: r.FormValue("message"), Owner: owner,
 	})
 	if err != nil {
 		s.fail(w, err)
@@ -276,10 +316,11 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) listComments(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.deckID(w, r)
+	d, _, ok := s.deckFor(w, r, access.Viewer, false)
 	if !ok {
 		return
 	}
+	id := d.ID
 	c, err := s.svc.Store.Comments(id, r.URL.Query().Get("status"))
 	if err != nil {
 		s.fail(w, err)
@@ -289,7 +330,7 @@ func (s *Server) listComments(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) addComment(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.deckID(w, r)
+	d, u, ok := s.deckFor(w, r, access.Commenter, false)
 	if !ok {
 		return
 	}
@@ -297,7 +338,7 @@ func (s *Server) addComment(w http.ResponseWriter, r *http.Request) {
 	if !readJSONBody(w, r, &c) {
 		return
 	}
-	out, err := s.svc.Store.AddComment(id, store.Comment{Version: c.Version, Slide: c.Slide, SID: c.SID, Quote: truncate(c.Quote, 500), Body: c.Body, Author: c.Author})
+	out, err := s.svc.Store.AddComment(d.ID, store.Comment{Version: c.Version, Slide: c.Slide, SID: c.SID, Quote: truncate(c.Quote, 500), Body: c.Body, Author: authorOf(u, c.Author)})
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -306,10 +347,11 @@ func (s *Server) addComment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) addReply(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.deckID(w, r)
+	d, u, ok := s.deckFor(w, r, access.Commenter, false)
 	if !ok {
 		return
 	}
+	id := d.ID
 	cid, ok := intParam(w, r, "cid")
 	if !ok {
 		return
@@ -318,7 +360,7 @@ func (s *Server) addReply(w http.ResponseWriter, r *http.Request) {
 	if !readJSONBody(w, r, &rep) {
 		return
 	}
-	out, err := s.svc.Store.Reply(id, cid, store.Reply{Author: rep.Author, Body: rep.Body})
+	out, err := s.svc.Store.Reply(id, cid, store.Reply{Author: authorOf(u, rep.Author), Body: rep.Body, By: emailOf(u)})
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -327,10 +369,11 @@ func (s *Server) addReply(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) setCommentStatus(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.deckID(w, r)
+	d, u, ok := s.deckFor(w, r, access.Commenter, false)
 	if !ok {
 		return
 	}
+	id := d.ID
 	cid, ok := intParam(w, r, "cid")
 	if !ok {
 		return
@@ -339,7 +382,7 @@ func (s *Server) setCommentStatus(w http.ResponseWriter, r *http.Request) {
 	if !readJSONBody(w, r, &body) {
 		return
 	}
-	out, err := s.svc.Store.SetCommentStatus(id, cid, body.Status, body.By)
+	out, err := s.svc.Store.SetCommentStatus(id, cid, body.Status, authorOf(u, body.By))
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -348,10 +391,11 @@ func (s *Server) setCommentStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) listEdits(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.deckID(w, r)
+	d, _, ok := s.deckFor(w, r, access.Viewer, false)
 	if !ok {
 		return
 	}
+	id := d.ID
 	e, err := s.svc.Store.Edits(id, r.URL.Query().Get("status"))
 	if err != nil {
 		s.fail(w, err)
@@ -361,15 +405,16 @@ func (s *Server) listEdits(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) addEdit(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.deckID(w, r)
+	d, u, ok := s.deckFor(w, r, access.Commenter, false)
 	if !ok {
 		return
 	}
+	id := d.ID
 	var e store.Edit
 	if !readJSONBody(w, r, &e) {
 		return
 	}
-	out, err := s.svc.Store.AddEdit(id, store.Edit{Version: e.Version, Slide: e.Slide, SID: e.SID, Before: truncate(e.Before, 5000), After: truncate(e.After, 5000), Author: e.Author})
+	out, err := s.svc.Store.AddEdit(id, store.Edit{Version: e.Version, Slide: e.Slide, SID: e.SID, Before: truncate(e.Before, 5000), After: truncate(e.After, 5000), Author: authorOf(u, e.Author)})
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -378,10 +423,11 @@ func (s *Server) addEdit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) setEditStatus(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.deckID(w, r)
+	d, _, ok := s.deckFor(w, r, access.Editor, false)
 	if !ok {
 		return
 	}
+	id := d.ID
 	eid, ok := intParam(w, r, "eid")
 	if !ok {
 		return
@@ -398,7 +444,143 @@ func (s *Server) setEditStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// sharing is the body of the sharing API.
+type sharing struct {
+	Owner      string            `json:"owner,omitempty"`
+	Members    map[string]string `json:"members"`
+	LinkAccess string            `json:"linkAccess"`
+	Role       string            `json:"role,omitempty"` // role of the caller (read only)
+}
+
+func (s *Server) getSharing(w http.ResponseWriter, r *http.Request) {
+	d, u, ok := s.deckFor(w, r, access.Viewer, false)
+	if !ok {
+		return
+	}
+	out := sharing{Owner: d.Owner, Members: d.Members, LinkAccess: d.LinkAccess, Role: access.RoleOf(u, d).String()}
+	if out.Members == nil {
+		out.Members = map[string]string{}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) setSharing(w http.ResponseWriter, r *http.Request) {
+	d, _, ok := s.deckFor(w, r, access.Owner, false)
+	if !ok {
+		return
+	}
+	var in sharing
+	if !readJSONBody(w, r, &in) {
+		return
+	}
+	members := map[string]string{}
+	for email, role := range in.Members {
+		email = access.NormalizeEmail(email)
+		rl := access.ParseRole(role)
+		if !strings.Contains(email, "@") || len(email) > 254 || rl == access.None || rl == access.Owner {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("invalid member %q with role %q (roles: viewer, commenter, editor)", email, role))
+			return
+		}
+		if email == access.NormalizeEmail(d.Owner) {
+			continue
+		}
+		members[email] = rl.String()
+	}
+	if len(members) > 500 {
+		writeError(w, http.StatusBadRequest, "too many members")
+		return
+	}
+	link := ""
+	if in.LinkAccess != "" {
+		rl := access.ParseRole(in.LinkAccess)
+		if rl == access.None || rl == access.Owner {
+			writeError(w, http.StatusBadRequest, "linkAccess must be empty, viewer, commenter or editor")
+			return
+		}
+		link = rl.String()
+	}
+	out, err := s.svc.Store.SetSharing(d.ID, members, link)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sharing{Owner: out.Owner, Members: members, LinkAccess: out.LinkAccess, Role: access.Owner.String()})
+}
+
 // ---- helpers
+
+// signedIn returns the current user. With authentication on, a request
+// without a user is sent to sign-in (pages) or refused (API). Without
+// authentication, the user is nil and everything is allowed.
+func (s *Server) signedIn(w http.ResponseWriter, r *http.Request, page bool) (*access.User, bool) {
+	u := access.FromContext(r.Context())
+	if s.auth == nil || u != nil {
+		return u, true
+	}
+	if page {
+		http.Redirect(w, r, auth.LoginURL(r.URL.RequestURI()), http.StatusFound) //nolint:gosec // G710: LoginURL is always a local path
+	} else {
+		writeError(w, http.StatusUnauthorized, "sign in first (peitho login, or open the server in a browser)")
+	}
+	return nil, false
+}
+
+// deckFor loads the deck of the request and checks that the user holds at
+// least role min on it. A deck the user cannot see answers 404.
+func (s *Server) deckFor(w http.ResponseWriter, r *http.Request, minRole access.Role, page bool) (*store.Deck, *access.User, bool) {
+	id, ok := s.deckID(w, r)
+	if !ok {
+		return nil, nil, false
+	}
+	u, ok := s.signedIn(w, r, page)
+	if !ok {
+		return nil, nil, false
+	}
+	d, err := s.svc.Store.Deck(id)
+	if err != nil {
+		s.fail(w, err)
+		return nil, nil, false
+	}
+	switch role := access.RoleOf(u, d); {
+	case role == access.None:
+		writeError(w, http.StatusNotFound, fmt.Sprintf("deck %d: %v", id, store.ErrNotFound))
+		return nil, nil, false
+	case role < minRole:
+		writeError(w, http.StatusForbidden, fmt.Sprintf("you are %s on deck %d; this needs %s", role, id, minRole))
+		return nil, nil, false
+	}
+	return d, u, true
+}
+
+func (s *Server) visibleDecks(u *access.User) ([]store.Deck, error) {
+	decks, err := s.svc.Store.Decks()
+	if err != nil {
+		return nil, err
+	}
+	out := decks[:0]
+	for _, d := range decks {
+		if access.RoleOf(u, &d) >= access.Viewer {
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}
+
+// authorOf is the name stored on comments: the signed-in user, or the name
+// typed in the widget when authentication is off.
+func authorOf(u *access.User, typed string) string {
+	if u != nil {
+		return u.Display()
+	}
+	return typed
+}
+
+func emailOf(u *access.User) string {
+	if u == nil {
+		return ""
+	}
+	return u.Email
+}
 
 func (s *Server) deckID(w http.ResponseWriter, r *http.Request) (int, bool) {
 	return intParam(w, r, "id")

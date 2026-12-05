@@ -29,7 +29,7 @@ func setup(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := New(&review.Service{Store: st}, "http://peitho.test", "test")
+	srv := New(&review.Service{Store: st}, "http://peitho.test", "test", nil)
 	ct, stt := mcp.NewInMemoryTransports()
 	ctx := context.Background()
 	if _, err := srv.MCP().Connect(ctx, stt, nil); err != nil {

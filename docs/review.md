@@ -1,6 +1,6 @@
 # Reviewing decks with Peitho
 
-The review server hosts published decks, lets anyone comment on any element or fix a text inline, and exposes that feedback to coding agents through MCP. Authentication is not implemented yet: run it on your machine or a trusted network.
+The review server hosts published decks, lets anyone comment on any element or fix a text inline, and exposes that feedback to coding agents through MCP. Without options it runs for one person on `127.0.0.1`; to share decks with others, turn on SSO sign-in and per-deck roles as described in [auth.md](auth.md).
 
 ## 1. Start the server
 
@@ -42,6 +42,8 @@ Add the MCP server to your agent:
 ```sh
 claude mcp add --transport http peitho http://127.0.0.1:8790/mcp      # Claude Code
 ```
+
+With sign-in on, run `/mcp` in Claude Code and choose *Authenticate* the first time (see [auth.md](auth.md#5-mcp-clients)).
 
 For VS Code / GitHub Copilot, add to `.vscode/mcp.json`:
 

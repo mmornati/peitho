@@ -13,7 +13,7 @@ body.prv-on .pt-progress { right: 360px; }
 
 .prv-panel { position: fixed; top: 0; right: 0; bottom: 0; width: 360px; z-index: 45; background: #fff; color: #1f2633; border-left: 1px solid #e5e7eb; display: none; flex-direction: column; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
 body.prv-on .prv-panel { display: flex; }
-.prv-head { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; border-bottom: 1px solid #eef0f3; }
+.prv-head { display: flex; justify-content: flex-start; gap: 8px; align-items: center; padding: 14px 16px; border-bottom: 1px solid #eef0f3; }
 .prv-close { border: 0; background: none; font-size: 22px; cursor: pointer; color: #6b7280; }
 .prv-help { padding: 10px 16px 0; color: #6b7280; font-size: 13px; }
 .prv-name { margin: 10px 16px 0; padding: 7px 10px; border: 1px solid #d1d5db; border-radius: 6px; font: inherit; }
@@ -58,3 +58,15 @@ body.prv-on .pt-slide.is-active [data-sid] { cursor: pointer; }
 .prv-flash { animation: prv-flash 1.2s ease; }
 @keyframes prv-flash { 0%, 60% { outline: 4px solid #f59e0b; outline-offset: 4px; } 100% { outline: 0 solid transparent; } }
 @media print { .prv-bar, .prv-panel, .prv-pop { display: none !important; } }
+
+.prv-who { display: flex; gap: 2px; align-items: center; font-size: 13px; color: #4b5563; margin: 10px 16px 0; }
+.prv-head strong { flex: 1; }
+.prv-share-btn { font: inherit; font-size: 13px; border: 1px solid #d1d5db; background: #fff; border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+.prv-share { border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px; margin: 10px 16px 0; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.prv-share[hidden] { display: none; }
+.prv-share-title { font-weight: 600; }
+.prv-member { display: flex; gap: 6px; align-items: center; }
+.prv-member > span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prv-member.prv-add .prv-name { flex: 1; min-width: 0; margin: 0; padding: 4px 8px; }
+.prv-member button { font: inherit; font-size: 13px; }
+.prv-role { font: inherit; font-size: 13px; border: 1px solid #d1d5db; border-radius: 6px; padding: 2px 4px; background: #fff; }

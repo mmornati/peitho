@@ -49,6 +49,13 @@ type Deck struct {
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 	Versions  []Version `json:"versions"`
+	// Owner is the email of the person who created the deck (empty when
+	// the server ran without authentication).
+	Owner string `json:"owner,omitempty"`
+	// Members maps an email to a role name (viewer, commenter, editor).
+	Members map[string]string `json:"members,omitempty"`
+	// LinkAccess is the role of every signed-in user ("" = members only).
+	LinkAccess string `json:"linkAccess,omitempty"`
 }
 
 // Latest returns the latest version number.
@@ -64,6 +71,7 @@ type Reply struct {
 	Author    string    `json:"author"`
 	Body      string    `json:"body"`
 	Agent     bool      `json:"agent,omitempty"`
+	By        string    `json:"by,omitempty"` // email of the signed-in user, when authentication is on
 	CreatedAt time.Time `json:"createdAt"`
 }
 
@@ -145,6 +153,7 @@ type Publication struct {
 	Entry   string
 	Author  string
 	Message string
+	Owner   string // owner of a new deck
 	Slides  int
 	HTML    []byte
 	Source  []byte // zip archive
@@ -161,7 +170,7 @@ func (s *Store) Publish(deckID int, p Publication) (*Deck, error) {
 		if err != nil {
 			return nil, err
 		}
-		d = &Deck{ID: id, CreatedAt: s.now()}
+		d = &Deck{ID: id, CreatedAt: s.now(), Owner: p.Owner}
 	} else {
 		var err error
 		if d, err = s.readDeck(deckID); err != nil {
@@ -200,6 +209,24 @@ func (s *Store) nextDeckID() (int, error) {
 		}
 	}
 	return maxID + 1, nil
+}
+
+// SetSharing replaces the members and link access of a deck.
+func (s *Store) SetSharing(id int, members map[string]string, linkAccess string) (*Deck, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, err := s.readDeck(id)
+	if err != nil {
+		return nil, err
+	}
+	d.Members, d.LinkAccess = members, linkAccess
+	if len(d.Members) == 0 {
+		d.Members = nil
+	}
+	if err := s.writeJSON(filepath.Join(s.deckDir(d.ID), "deck.json"), d); err != nil {
+		return nil, err
+	}
+	return d, nil
 }
 
 // Deck returns a deck by id.

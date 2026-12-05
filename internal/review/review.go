@@ -23,6 +23,7 @@ type PublishRequest struct {
 	Entry   string
 	Author  string
 	Message string
+	Owner   string // email of the owner of a new deck
 }
 
 // PublishResult describes the stored version.
@@ -48,7 +49,7 @@ func (s *Service) Publish(req PublishRequest) (*PublishResult, error) {
 	entry, _ := store.CleanPath(req.Entry)
 	d, err := s.Store.Publish(req.DeckID, store.Publication{
 		Title: built.Title, Theme: built.Theme, Entry: entry,
-		Author: req.Author, Message: req.Message, Slides: built.Slides,
+		Author: req.Author, Message: req.Message, Owner: req.Owner, Slides: built.Slides,
 		HTML: built.HTML, Source: z,
 	})
 	if err != nil {

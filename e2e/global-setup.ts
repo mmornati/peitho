@@ -1,4 +1,5 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { request } from '@playwright/test';
 import { mkdirSync, rmSync, cpSync, readdirSync, openSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
@@ -11,7 +12,7 @@ export const themes = ['agora', 'nyx', 'fresco'];
  * theme. Tests open the resulting files with file:// URLs, exactly as a user
  * would open a single-file deck.
  */
-export default function globalSetup() {
+export default async function globalSetup() {
   const bin = resolve(__dirname, '.bin', process.platform === 'win32' ? 'peitho.exe' : 'peitho');
   const prebuilt = process.env.PEITHO_BIN;
   const peitho = prebuilt ? resolve(prebuilt) : bin;
@@ -39,7 +40,92 @@ export default function globalSetup() {
     }
   }
 
-  return startReviewServer(peitho, decks.showcase);
+  const stopOpen = await startReviewServer(peitho, decks.showcase);
+  const stopSSO = await startSSOServer(peitho, decks.showcase);
+  return async () => {
+    await stopOpen();
+    await stopSSO();
+  };
+}
+
+async function waitFor(url: string, proc: ChildProcess, what: string) {
+  const deadline = Date.now() + 30_000;
+  for (;;) {
+    try {
+      const r = await fetch(url);
+      if (r.ok) return;
+    } catch {
+      /* not up yet */
+    }
+    if (Date.now() > deadline) {
+      proc.kill();
+      throw new Error(`${what} did not start`);
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+}
+
+export const ssoServer = 'http://127.0.0.1:8797';
+export const fakeIdP = 'http://127.0.0.1:8798';
+
+/** One SSO deck per browser project, owned by alice@example.com. */
+export const ssoDecks: Record<string, number> = { chromium: 1, firefox: 2, webkit: 3 };
+
+/**
+ * Starts a fake OpenID Connect provider and "peitho serve" with sign-in on,
+ * signs alice in with "peitho login" (the browser part is played by an API
+ * request context) and publishes one deck per browser as alice.
+ */
+async function startSSOServer(peitho: string, deck: string) {
+  const idpBin = resolve(__dirname, '.bin', process.platform === 'win32' ? 'fakeidp.exe' : 'fakeidp');
+  execFileSync('go', ['build', '-o', idpBin, './internal/auth/fakeidp/cmd'], { cwd: root, stdio: 'inherit' });
+  const idpLog = openSync(join(out, 'fakeidp.log'), 'w');
+  const idp = spawn(idpBin, ['-addr', '127.0.0.1:8798', '-client', 'peitho-e2e'], { stdio: ['ignore', idpLog, idpLog] });
+  await waitFor(`${fakeIdP}/.well-known/openid-configuration`, idp, 'fake OIDC provider');
+
+  const data = join(out, 'sso-data');
+  mkdirSync(data, { recursive: true });
+  const log = openSync(join(out, 'sso-server.log'), 'w');
+  const proc = spawn(
+    peitho,
+    ['serve', '--addr', '127.0.0.1:8797', '--data', data, '--url', ssoServer, '--oidc-issuer', fakeIdP,
+      '--oidc-client-id', 'peitho-e2e', '--allowed-domains', 'example.com'],
+    { stdio: ['ignore', log, log] },
+  );
+  await waitFor(`${ssoServer}/healthz`, proc, 'peitho serve with SSO');
+
+  // peitho login: the CLI prints the URL and waits for the loopback callback.
+  const config = join(out, 'alice-config');
+  const env = { ...process.env, PEITHO_CONFIG_DIR: config };
+  const login = spawn(peitho, ['login', '--server', ssoServer, '--no-browser'], { env });
+  let printed = '';
+  const url = await new Promise<string>((ok, fail) => {
+    login.stdout.on('data', (b) => {
+      printed += b.toString();
+      const m = printed.match(/(http:\/\/127\.0\.0\.1:8797\/auth\/cli\?\S+)/);
+      if (m) ok(m[1]);
+    });
+    login.on('exit', (code) => fail(new Error(`peitho login exited (${code}): ${printed}`)));
+  });
+  const browser = await request.newContext();
+  await browser.get(`${ssoServer}/auth/login?login_hint=alice@example.com&next=/`);
+  const consent = await browser.get(url);
+  if (!(await consent.text()).includes('Connect the Peitho CLI?')) throw new Error('CLI consent page not shown');
+  const q = new URL(url).searchParams;
+  await browser.post(`${ssoServer}/auth/cli`, { form: { port: q.get('port')!, state: q.get('state')! } });
+  await new Promise<void>((ok, fail) => {
+    if (login.exitCode !== null) return login.exitCode === 0 ? ok() : fail(new Error(printed));
+    login.on('exit', (code) => (code === 0 ? ok() : fail(new Error(`peitho login failed: ${printed}`))));
+  });
+  await browser.dispose();
+
+  for (let i = 0; i < Object.keys(ssoDecks).length; i++) {
+    execFileSync(peitho, ['publish', deck, '--server', ssoServer, '--new', '-m', 'e2e'], { stdio: 'inherit', env });
+  }
+  return async () => {
+    proc.kill();
+    idp.kill();
+  };
 }
 
 export const reviewServer = 'http://127.0.0.1:8799';

@@ -163,7 +163,11 @@ func (s *Server) viewDeck(w http.ResponseWriter, r *http.Request) {
 	out := bytes.Replace(html, []byte("</body>"), []byte(inject), 1)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(out)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// A deck is HTML and JavaScript written by its publisher: serving it as
+	// is, is the point. Only publishers you trust should reach the server
+	// until authentication lands (see SECURITY.md).
+	_, _ = w.Write(out) //nolint:gosec // G705: deck HTML is served on purpose
 }
 
 func (s *Server) rawDeck(w http.ResponseWriter, r *http.Request) {
@@ -178,7 +182,11 @@ func (s *Server) rawDeck(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=\"deck-%d-v%d.html\"", id, n))
-	_, _ = w.Write(html)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// The raw deck has no review widget, so it can run in a sandbox with an
+	// opaque origin: its scripts cannot call the review API.
+	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox")
+	_, _ = w.Write(html) //nolint:gosec // G705: deck HTML is served on purpose, sandboxed
 }
 
 // ---- API
@@ -217,8 +225,9 @@ func (s *Server) getSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"deck-%d-v%d.zip\"", id, n))
-	_, _ = w.Write(z)
+	_, _ = w.Write(z) //nolint:gosec // G705: a zip download, sent as an attachment with nosniff
 }
 
 // publish accepts multipart/form-data with fields source (zip file), entry,
@@ -233,7 +242,8 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 		deckID = id
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, MaxUpload)
-	if err := r.ParseMultipartForm(8 << 20); err != nil {
+	// The body is already capped by MaxBytesReader above.
+	if err := r.ParseMultipartForm(8 << 20); err != nil { //nolint:gosec // G120: bounded by MaxBytesReader
 		writeError(w, http.StatusBadRequest, "expected a multipart form with a 'source' zip file: "+err.Error())
 		return
 	}

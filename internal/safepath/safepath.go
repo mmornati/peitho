@@ -48,16 +48,30 @@ func Resolve(root, baseDir, ref string) (string, error) {
 	return absP, nil
 }
 
-// open returns root opened as an os.Root and p relative to it. Reads through
-// an os.Root cannot escape it, even through symbolic links.
+// open returns an os.Root and p relative to it. The root is the given folder,
+// or the root of the file system when it is empty (the local CLI, where
+// decks may use any file of the author's machine). Every read goes through
+// an os.Root, so a confined deck cannot escape its folder, even through
+// symbolic links.
 func open(root, p string) (*os.Root, string, error) {
+	if root == "" {
+		wd, err := os.Getwd()
+		if err != nil {
+			return nil, "", err
+		}
+		root = filepath.VolumeName(wd) + string(filepath.Separator)
+	}
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
 		return nil, "", err
 	}
-	rel, err := filepath.Rel(absRoot, p)
+	absP, err := filepath.Abs(p)
 	if err != nil {
 		return nil, "", err
+	}
+	rel, err := filepath.Rel(absRoot, absP)
+	if err != nil {
+		return nil, "", fmt.Errorf("%s: %w", p, err)
 	}
 	r, err := os.OpenRoot(absRoot)
 	if err != nil {
@@ -68,9 +82,6 @@ func open(root, p string) (*os.Root, string, error) {
 
 // ReadFile reads p, a path returned by Resolve with the same root.
 func ReadFile(root, p string) ([]byte, error) {
-	if root == "" {
-		return os.ReadFile(p) //nolint:gosec // local CLI: reading the author's own files is the point
-	}
 	r, rel, err := open(root, p)
 	if err != nil {
 		return nil, err
@@ -81,9 +92,6 @@ func ReadFile(root, p string) ([]byte, error) {
 
 // Stat stats p, a path returned by Resolve with the same root.
 func Stat(root, p string) (fs.FileInfo, error) {
-	if root == "" {
-		return os.Stat(p)
-	}
 	r, rel, err := open(root, p)
 	if err != nil {
 		return nil, err
@@ -94,9 +102,6 @@ func Stat(root, p string) (fs.FileInfo, error) {
 
 // DirFS returns the folder p, a path returned by Resolve with the same root.
 func DirFS(root, p string) (fs.FS, error) {
-	if root == "" {
-		return os.DirFS(p), nil
-	}
 	r, rel, err := open(root, p)
 	if err != nil {
 		return nil, err

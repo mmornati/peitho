@@ -80,7 +80,7 @@ async function startSSOServer(peitho: string, deck: string) {
   const idpBin = resolve(__dirname, '.bin', process.platform === 'win32' ? 'fakeidp.exe' : 'fakeidp');
   execFileSync('go', ['build', '-o', idpBin, './internal/auth/fakeidp/cmd'], { cwd: root, stdio: 'inherit' });
   const idpLog = openSync(join(out, 'fakeidp.log'), 'w');
-  const idp = spawn(idpBin, ['-addr', '127.0.0.1:8798', '-client', 'peitho-e2e'], { stdio: ['ignore', idpLog, idpLog] });
+  const idp = spawn(idpBin, ['-addr', '127.0.0.1:8798', '-client', 'peitho-e2e', '-redirect', `${ssoServer}/auth/callback`], { stdio: ['ignore', idpLog, idpLog] });
   await waitFor(`${fakeIdP}/.well-known/openid-configuration`, idp, 'fake OIDC provider');
 
   const data = join(out, 'sso-data');

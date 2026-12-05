@@ -38,6 +38,7 @@ func newEnv(t *testing.T, cfg Config) *env {
 	var a *Auth
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { a.Middleware(mux).ServeHTTP(w, r) }))
 	t.Cleanup(srv.Close)
+	p.RedirectURIs = []string{srv.URL + "/auth/callback"}
 	cfg.BaseURL, cfg.Issuer, cfg.ClientID, cfg.DataDir = srv.URL, idp.URL, "peitho-test", t.TempDir()
 	a, err = New(context.Background(), cfg)
 	if err != nil {

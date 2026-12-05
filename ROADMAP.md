@@ -2,7 +2,7 @@
 
 Peitho is built in small, usable steps. Each version is useful on its own.
 
-## v0.1: format and CLI (this version)
+## v0.1: format and CLI (done)
 
 - [x] Markdown deck format: frontmatter, `---` separators, layouts, slide ids, speaker notes
 - [x] Stable element ids (`data-sid`) on every block, ready for anchored comments
@@ -13,19 +13,20 @@ Peitho is built in small, usable steps. Each version is useful on its own.
 - [x] `lint`, `inspect`, `themes preview`
 - [x] Agent instructions (`AGENTS.md`, Claude Code skill)
 
-## v0.2: self-hosted review server
+## v0.2: review server and MCP, without authentication (done)
 
-- [ ] Publish a built deck as a numbered version
-- [ ] Review widget injected in published versions: comment on any element, threads, resolve
-- [ ] Inline text edits by reviewers, recorded as edit events (before/after, author, element)
+- [x] `peitho serve`: publish built decks as numbered versions, file-based storage
+- [x] Review widget injected in published versions: comment on any element, threads, replies, resolve
+- [x] Inline text edits by reviewers, recorded as edits (before/after, author, element)
+- [x] `peitho publish` / `peitho pull`, `.peitho.json` link between a folder and a deck
+- [x] MCP server (Streamable HTTP): `get_feedback`, `get_deck`, `get_slide`, `reply_comment`, `resolve_comment`, `set_edit_status`, `publish_deck`... and a `fix_deck` prompt
+
+## v0.3: sharing beyond one machine
+
 - [ ] Sign-in with OIDC (Google Workspace first), roles per deck
-- [ ] Docker image, single Go binary + Postgres
-
-## v0.3: MCP server ("fix deck 123")
-
-- [ ] Remote MCP server, OAuth with the same SSO
-- [ ] Tools: `get_deck`, `list_open_comments`, `list_human_edits`, `get_slide_context`, `reply`, `resolve`, `publish`
-- [ ] The agent fixes the source locally, republishes, and answers every thread
+- [ ] OAuth on the MCP server with the same SSO
+- [ ] Docker image; Postgres storage option
+- [ ] Notifications when an agent answers
 
 ## Later
 

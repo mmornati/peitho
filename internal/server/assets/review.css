@@ -1,0 +1,60 @@
+/* Peitho review widget */
+.prv-bar { position: fixed; top: 12px; left: 12px; z-index: 50; display: flex; gap: 8px; align-items: center; font: 13px/1 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.prv-bar button, .prv-bar a, .prv-version { background: rgba(17,24,39,.85); color: #fff; border: 0; border-radius: 8px; padding: 8px 12px; cursor: pointer; font: inherit; text-decoration: none; }
+.prv-bar .prv-toggle[aria-pressed=true] { background: #f59e0b; color: #111; }
+.prv-version { cursor: default; opacity: .8; }
+.prv-latest { background: #2457d6 !important; }
+.prv-count:not(:empty) { margin-left: 8px; background: #f59e0b; color: #111; border-radius: 9px; padding: 1px 6px; font-weight: 700; }
+.prv-toggle[aria-pressed=true] .prv-count:not(:empty) { background: #111; color: #fff; }
+
+body.prv-on .pt-viewport { right: 360px; }
+body.prv-on .pt-controls { right: 372px; }
+body.prv-on .pt-progress { right: 360px; }
+
+.prv-panel { position: fixed; top: 0; right: 0; bottom: 0; width: 360px; z-index: 45; background: #fff; color: #1f2633; border-left: 1px solid #e5e7eb; display: none; flex-direction: column; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+body.prv-on .prv-panel { display: flex; }
+.prv-head { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; border-bottom: 1px solid #eef0f3; }
+.prv-close { border: 0; background: none; font-size: 22px; cursor: pointer; color: #6b7280; }
+.prv-help { padding: 10px 16px 0; color: #6b7280; font-size: 13px; }
+.prv-name { margin: 10px 16px 0; padding: 7px 10px; border: 1px solid #d1d5db; border-radius: 6px; font: inherit; }
+.prv-scope { margin: 10px 16px; padding: 6px 10px; border: 1px solid #d1d5db; background: #f9fafb; border-radius: 6px; cursor: pointer; font: inherit; font-size: 13px; text-align: left; }
+.prv-list { flex: 1; overflow: auto; padding: 0 16px 16px; display: flex; flex-direction: column; gap: 10px; }
+.prv-empty { color: #9ca3af; }
+.prv-thread { border: 1px solid #e5e7eb; border-radius: 10px; padding: 10px 12px; background: #fff; }
+.prv-thread.is-resolved { opacity: .6; }
+.prv-edit { border-left: 4px solid #8b5cf6; }
+.prv-edit.is-applied { border-left-color: #10b981; opacity: .7; }
+.prv-edit.is-rejected { border-left-color: #9ca3af; opacity: .6; }
+.prv-meta { font-size: 12px; color: #6b7280; margin-bottom: 6px; }
+.prv-link { border: 0; background: none; padding: 0; color: #2457d6; cursor: pointer; font: inherit; font-weight: 600; }
+.prv-quote { margin: 0 0 8px; padding-left: 8px; border-left: 3px solid #e5e7eb; color: #6b7280; font-size: 13px; }
+.prv-msg p { margin: 2px 0 0; white-space: pre-wrap; }
+.prv-reply { margin-top: 8px; padding-top: 8px; border-top: 1px dashed #eef0f3; }
+.prv-reply.is-agent b { color: #7c3aed; }
+.prv-tag { margin-left: 6px; font-size: 11px; background: #ede9fe; color: #6d28d9; border-radius: 4px; padding: 1px 5px; }
+.prv-when { color: #9ca3af; font-size: 12px; }
+.prv-before, .prv-after { display: block; padding: 4px 6px; border-radius: 4px; margin-top: 6px; white-space: pre-wrap; font-size: 13px; text-decoration: none; }
+.prv-before { background: #fef2f2; color: #991b1b; text-decoration: line-through; }
+.prv-after { background: #ecfdf5; color: #065f46; }
+.prv-note { margin: 6px 0 0; font-size: 13px; color: #4b5563; font-style: italic; }
+.prv-input { width: 100%; box-sizing: border-box; margin-top: 8px; padding: 7px 9px; border: 1px solid #d1d5db; border-radius: 6px; font: inherit; resize: vertical; }
+.prv-actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.prv-actions button { border: 1px solid #d1d5db; background: #fff; border-radius: 6px; padding: 5px 10px; cursor: pointer; font: inherit; font-size: 13px; }
+.prv-actions button.prv-primary { background: #2457d6; border-color: #2457d6; color: #fff; }
+.prv-actions button:disabled { opacity: .5; cursor: default; }
+
+.prv-pop { position: fixed; z-index: 60; width: 320px; background: #fff; color: #1f2633; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.25); padding: 12px; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.prv-sid { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: #6b7280; }
+.prv-status { margin-top: 6px; font-size: 12px; color: #b45309; }
+
+body.prv-on .pt-slide.is-active [data-sid] { cursor: pointer; }
+.pt-b { position: relative; }
+.prv-hover { outline: 3px dashed rgba(245, 158, 11, .9); outline-offset: 4px; border-radius: 4px; }
+.prv-selected { outline: 3px solid #f59e0b !important; outline-offset: 4px; border-radius: 4px; }
+.prv-commented { box-shadow: inset 4px 0 0 #f59e0b; }
+.prv-commented::after { content: attr(data-prv-count); position: absolute; top: -10px; right: -10px; min-width: 26px; height: 26px; border-radius: 13px; background: #f59e0b; color: #111; font: 700 15px/26px system-ui, sans-serif; text-align: center; }
+.prv-edited { background: rgba(139, 92, 246, .12); border-radius: 4px; }
+[contenteditable=true] { outline: 3px solid #8b5cf6 !important; outline-offset: 4px; cursor: text; }
+.prv-flash { animation: prv-flash 1.2s ease; }
+@keyframes prv-flash { 0%, 60% { outline: 4px solid #f59e0b; outline-offset: 4px; } 100% { outline: 0 solid transparent; } }
+@media print { .prv-bar, .prv-panel, .prv-pop { display: none !important; } }

@@ -10,7 +10,7 @@ Peitho turns a Markdown file into a **single, self-contained HTML presentation**
 
 > Peitho is the Greek goddess of persuasion and eloquence, which is what a good deck is for.
 
-**Status:** early development. v0.1 (format, CLI, themes) is what this repository contains today; the review server and the MCP server come next, see the [roadmap](ROADMAP.md).
+**Status:** early development. The format, the CLI, the themes, the review server and the MCP server work today; authentication comes next, see the [roadmap](ROADMAP.md).
 
 ## Quick start
 
@@ -68,6 +68,18 @@ peitho themes preview slides.md         # the same deck in every theme, side by 
 
 Add your own touch with `brand:` overrides, or write a theme (design tokens + CSS) that `extends:` a built-in one. See [docs/themes.md](docs/themes.md).
 
+## Review and fix with your agent
+
+```sh
+peitho serve                                   # review server on http://127.0.0.1:8790
+peitho publish my-talk/slides.md               # publish version 1, prints the review URL
+claude mcp add --transport http peitho http://127.0.0.1:8790/mcp
+```
+
+Reviewers open the deck, press **C**, click any element and comment on it or fix its text inline. Then ask your agent: **"fix deck 1"**. Through MCP it reads the comments and edits grouped by slide, changes the Markdown, publishes version 2 and answers every thread. Details in [docs/review.md](docs/review.md).
+
+To try the whole loop, publish the French demo deck in [`examples/demo`](examples/demo/slides.md): `cd examples/demo && peitho publish`.
+
 ## Working with coding agents
 
 - `peitho new` writes an `AGENTS.md` next to the deck, so agents know the format.
@@ -84,6 +96,9 @@ Add your own touch with `brand:` overrides, or write a theme (design tokens + CS
 | `peitho lint <deck.md> [--json]` | check the deck |
 | `peitho inspect <deck.md>` | deck structure as JSON |
 | `peitho themes [list]` / `peitho themes preview <deck.md> [-o DIR]` | list or compare themes |
+| `peitho serve [--addr] [--data] [--url]` | run the review server and the MCP server |
+| `peitho publish <deck.md> [--server] [--deck ID\|--new] [-m MSG]` | publish a new version |
+| `peitho pull <deck-id> [--server] [-o DIR]` | download a deck's source |
 
 ## Development
 

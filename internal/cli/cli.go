@@ -29,6 +29,12 @@ Usage:
   peitho inspect <deck.md>                  Print the deck structure as JSON
   peitho themes [list]                      List the built-in themes
   peitho themes preview <deck.md> [-o DIR]  Build the deck in every built-in theme
+  peitho serve [--addr HOST:PORT] [--data DIR] [--url URL]
+                                            Run the review server (decks, comments, MCP)
+  peitho publish <deck.md> [--server URL] [--deck ID] [-m MSG]
+                                            Publish a new version to the review server
+  peitho pull <deck-id> [--server URL] [-o DIR]
+                                            Download a published deck's source
   peitho version                            Print the version
 
 Run "peitho <command> -h" for the flags of a command.
@@ -60,6 +66,12 @@ func Run(args []string, stdout, stderr io.Writer, version string) int {
 		err = cmdInspect(args[1:], stdout)
 	case "themes":
 		err = cmdThemes(args[1:], stdout, stderr)
+	case "serve":
+		err = cmdServe(args[1:], stdout, stderr)
+	case "publish":
+		err = cmdPublish(args[1:], stdout)
+	case "pull":
+		err = cmdPull(args[1:], stdout)
 	case "version", "--version", "-v":
 		fmt.Fprintf(stdout, "peitho %s\n", version)
 	case "help", "-h", "--help":

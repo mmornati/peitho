@@ -23,6 +23,11 @@ make e2e         # builds the binary, builds the example decks, runs Playwright
 | `internal/theme` | theme loader; `builtin/` holds the embedded themes |
 | `internal/lint` | deck checks |
 | `internal/scaffold` | `peitho new` starter deck |
+| `internal/store` | file storage of decks, versions, comments and edits |
+| `internal/review` | publish and review logic shared by the HTTP and MCP servers |
+| `internal/server` | review server; `assets/` holds the review widget and the dashboard |
+| `internal/mcpserver` | MCP tools and prompt |
+| `internal/publish` | build from uploaded source files, collect a deck folder |
 | `e2e/` | Playwright tests against built decks |
 
 ## Rules of thumb

@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Peitho · decks</title>
+<style>
+body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; background: #f5f6f8; color: #1f2633; }
+header { background: #111827; color: #fff; padding: 18px 32px; display: flex; align-items: baseline; gap: 14px; }
+header h1 { margin: 0; font-size: 20px; }
+header span { color: #9ca3af; font-size: 13px; }
+main { max-width: 980px; margin: 28px auto; padding: 0 24px; }
+table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 10px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+th, td { text-align: left; padding: 12px 16px; border-bottom: 1px solid #eef0f3; }
+th { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: #6b7280; background: #fafbfc; }
+td.num { font-variant-numeric: tabular-nums; }
+a { color: #2457d6; text-decoration: none; font-weight: 600; }
+.badge { display: inline-block; min-width: 22px; text-align: center; padding: 1px 7px; border-radius: 10px; font-size: 12px; font-weight: 600; }
+.badge.open { background: #fff4e5; color: #b45309; }
+.badge.zero { background: #eef0f3; color: #6b7280; }
+.empty { background: #fff; padding: 32px; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+code { background: #eef0f3; padding: 2px 6px; border-radius: 4px; }
+pre { background: #111827; color: #e5e7eb; padding: 14px 16px; border-radius: 8px; overflow: auto; }
+</style>
+</head>
+<body>
+<header><h1>Peitho</h1><span>review server</span></header>
+<main>
+{{- if .}}
+<table>
+<thead><tr><th>#</th><th>Deck</th><th>Theme</th><th>Version</th><th>Updated</th><th>Open comments</th><th>Pending edits</th></tr></thead>
+<tbody>
+{{- range .}}
+<tr data-deck="{{.ID}}">
+<td class="num">{{.ID}}</td>
+<td><a href="/d/{{.ID}}">{{.Title}}</a></td>
+<td>{{.Theme}}</td>
+<td class="num">v{{.Latest}}</td>
+<td>{{date .UpdatedAt}}</td>
+<td><span class="badge {{if .Open}}open{{else}}zero{{end}}">{{.Open}}</span></td>
+<td><span class="badge {{if .Pending}}open{{else}}zero{{end}}">{{.Pending}}</span></td>
+</tr>
+{{- end}}
+</tbody>
+</table>
+{{- else}}
+<div class="empty">
+<p><strong>No deck published yet.</strong></p>
+<pre>peitho new my-talk
+peitho publish my-talk/slides.md</pre>
+<p>Agents can also publish through the MCP server at <code>/mcp</code>.</p>
+</div>
+{{- end}}
+</main>
+</body>
+</html>

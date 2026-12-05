@@ -4,13 +4,12 @@ package lint
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 
 	"github.com/mmornati/peitho/internal/deck"
+	"github.com/mmornati/peitho/internal/safepath"
 	"github.com/mmornati/peitho/internal/theme"
 )
 
@@ -53,12 +52,17 @@ var (
 
 // Check lints a parsed deck. baseDir resolves relative image paths.
 func Check(d *deck.Deck, baseDir string) []Issue {
+	return CheckIn(d, baseDir, "")
+}
+
+// CheckIn is Check with image and theme paths confined to root (see safepath).
+func CheckIn(d *deck.Deck, baseDir, root string) []Issue {
 	var out []Issue
 	add := func(s deck.Slide, rule string, sev Severity, msg string) {
 		out = append(out, Issue{Slide: s.ID, Line: s.Line, Rule: rule, Severity: sev, Message: msg})
 	}
 
-	if _, err := theme.Load(d.Meta.Theme, baseDir); err != nil {
+	if _, err := theme.LoadIn(d.Meta.Theme, baseDir, root); err != nil {
 		out = append(out, Issue{Line: 1, Rule: "theme", Severity: Error, Message: err.Error()})
 	}
 
@@ -99,11 +103,12 @@ func Check(d *deck.Deck, baseDir string) []Issue {
 			case strings.HasPrefix(r, "http://"), strings.HasPrefix(r, "https://"):
 				add(s, "remote-image", Warning, fmt.Sprintf("%s is remote: the single-file HTML will need network access", r))
 			default:
-				p := r
-				if !filepath.IsAbs(p) {
-					p = filepath.Join(baseDir, filepath.FromSlash(p))
+				p, err := safepath.Resolve(root, baseDir, r)
+				if err != nil {
+					add(s, "missing-image", Error, fmt.Sprintf("image %s: %v", r, err))
+					continue
 				}
-				if _, err := os.Stat(p); err != nil {
+				if _, err := safepath.Stat(root, p); err != nil {
 					add(s, "missing-image", Error, fmt.Sprintf("image %s not found", r))
 				}
 			}

@@ -35,7 +35,7 @@ docker run --rm -p 8790:8790 -e PEITHO_INSECURE_NO_AUTH=1 ghcr.io/mmornati/peith
 
 ## Docker Compose with HTTPS
 
-[`deploy/docker-compose.yml`](../deploy/docker-compose.yml) runs Peitho behind Caddy, which gets a Let's Encrypt certificate for your host name:
+[`deploy/docker-compose.yml`](https://github.com/mmornati/peitho/blob/main/deploy/docker-compose.yml) runs Peitho behind Caddy, which gets a Let's Encrypt certificate for your host name:
 
 ```sh
 cd deploy

@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Peitho explained in two minutes</title>
+  <meta name="description" content="A two-minute narrated explainer of Peitho: write slides with your agent, review them with your team, let the agent fix them.">
+  <meta property="og:title" content="Peitho explained in two minutes">
+  <meta property="og:image" content="../assets/shots/review-v2.jpg">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="video.css">
+</head>
+<body class="page">
+<header>
+  <a href="../"><img src="../assets/logo.svg" alt="">Peitho</a>
+  <span class="sp"></span>
+  <button type="button" data-share>Copy link</button>
+  <a class="lnk" href="../">Website</a>
+  <a class="lnk" href="https://github.com/mmornati/peitho">GitHub</a>
+</header>
+
+<div class="player paused" data-player tabindex="0" aria-label="Peitho explainer video. Space to play or pause, arrows to seek, C for captions, F for fullscreen.">
+  <div class="viewport">
+    <div class="stage" data-stage>
+
+      <!-- 1. Hook -->
+      <section class="scene light" data-scene="hook">
+        <div class="pad">
+          <p class="big a" data-at="0">Agents write slide decks <em>in seconds.</em></p>
+          <p class="mid a" data-at="2.1" style="margin-top:36px;color:var(--ink-2)">Getting them reviewed still takes <em>days</em>.</p>
+        </div>
+        <div class="thumb a right" data-at="0.4" style="left:140px;top:560px;width:520px;transform-origin:center"><img src="../assets/shots/theme-agora-cover.jpg" alt=""></div>
+        <div class="thumb a right" data-at="0.7" style="left:700px;top:560px;width:520px"><img src="../assets/shots/theme-nyx-rhetorique.jpg" alt=""></div>
+        <div class="thumb a right" data-at="1.0" style="left:1260px;top:560px;width:520px"><img src="../assets/shots/theme-fresco-cover.jpg" alt=""></div>
+      </section>
+
+      <!-- 2. Pain -->
+      <section class="scene night" data-scene="pain">
+        <div class="pad" style="top:90px"><div class="eyebrow a" data-at="0">Today, the review loop is broken</div></div>
+        <div class="chip a strike" data-at="0.6" data-x="9.4" style="left:140px;top:210px"><small>TEAM CHAT</small>“Can you fix the slide with the chart?”</div>
+        <div class="chip a strike" data-at="1.5" data-x="9.6" style="left:800px;top:170px"><small>EMAIL · RE: RE: RE: DECK</small>“See my notes on page 7 of the PDF”</div>
+        <div class="chip a strike" data-at="2.4" data-x="9.8" style="left:1340px;top:330px;max-width:440px"><small>SCREENSHOT</small>A red circle, and no context</div>
+        <div class="chip a strike" data-at="3.6" data-x="10.0" style="left:260px;top:470px"><small>YOUR PROMPT, BY HAND</small>“On slide 7, the second bullet should…”</div>
+        <div class="chip a strike" data-at="6.0" data-x="10.2" style="left:940px;top:560px"><small>OUTSIDE REVIEWER</small>“I can't open your repository.”</div>
+        <div class="chip a strike" data-at="8.0" data-x="10.4" style="left:420px;top:760px"><small>WHICH ONE IS LATEST?</small><span style="font-family:var(--mono);font-size:26px">deck-final-v3-REALLY-final.html</span></div>
+      </section>
+
+      <!-- 3. Meet Peitho -->
+      <section class="scene night" data-scene="meet">
+        <div style="position:absolute;left:0;right:0;top:150px;text-align:center">
+          <img class="a zoom" data-at="0.1" src="../assets/logo.svg" alt="" style="width:200px;margin:0 auto">
+          <p class="big a" data-at="0.5" style="font-size:150px;margin-top:30px">Peitho</p>
+          <p class="a" data-at="1.6" style="font:italic 40px var(--serif);color:#c9bcad;margin:10px 0 0">Πειθώ, the Greek goddess of persuasion</p>
+          <div class="meander draw" data-at="2.4" style="width:900px;margin:44px auto 0"></div>
+          <p class="mid a" data-at="4.0" style="margin-top:44px;font-size:62px">An open source review loop for slides<br><em>written by coding agents</em></p>
+        </div>
+      </section>
+
+      <!-- 4. Write -->
+      <section class="scene light" data-scene="write">
+        <div class="term a left" data-at="0" style="left:110px;top:150px;width:820px">
+          <div class="bar"><i></i><i></i><i></i><b>slides.md</b></div>
+<pre><span class="a fade" data-at="0.3"><span class="d">---</span></span>
+<span class="a fade" data-at="0.5"><span class="d">title: Peitho, déesse de la persuasion</span></span>
+<span class="a fade" data-at="0.7"><span class="d">theme: fresco</span></span>
+<span class="a fade" data-at="0.9"><span class="d">---</span></span>
+
+<span class="a fade" data-at="1.3"><span class="t">&lt;!-- layout: cover --&gt;</span></span>
+<span class="a fade" data-at="1.6"><span class="u"># Peitho</span></span>
+
+<span class="a fade" data-at="2.0">La déesse grecque de la persuasion…</span>
+
+<span class="a fade" data-at="2.4"><span class="d">---</span></span>
+<span class="a fade" data-at="2.7"><span class="t">&lt;!-- id: chiffre --&gt;</span></span>
+<span class="a fade" data-at="3.0"><span class="u"># 3</span></span><span class="caret"></span></pre>
+        </div>
+        <div class="frame a right" data-at="3.4" data-out="7.0" style="left:1000px;top:200px;width:820px">
+          <div class="bar"><i></i><i></i><i></i><span>dist/index.html</span></div>
+          <div class="shot"><img src="../assets/shots/slide-cover.jpg" alt=""></div>
+        </div>
+        <div class="pill a" data-at="4.6" data-out="7.0" style="left:1080px;top:780px">One HTML file · works offline</div>
+        <div class="thumb a right" data-at="7.2" style="left:1010px;top:120px;width:640px"><img src="../assets/shots/theme-agora-cover.jpg" alt=""></div>
+        <div class="thumb a right" data-at="7.6" style="left:1120px;top:370px;width:640px"><img src="../assets/shots/theme-nyx-cover.jpg" alt=""></div>
+        <div class="thumb a right" data-at="8.0" style="left:1230px;top:620px;width:640px"><img src="../assets/shots/theme-fresco-cover.jpg" alt=""></div>
+      </section>
+
+      <!-- 5. Publish -->
+      <section class="scene night" data-scene="publish">
+        <div class="term a left" data-at="0" style="left:140px;top:200px;width:1040px">
+          <div class="bar"><i></i><i></i><i></i><b>~/talks/peitho-demo</b></div>
+<pre><span class="a fade" data-at="0.3"><span class="p">$</span> <span class="u">peitho publish -m "First draft"</span></span>
+<span class="a fade" data-at="1.4"><span class="g">Published deck 1 version 1:</span></span>
+<span class="a fade" data-at="1.6">https://slides.example.com/d/1</span>
+<span class="caret"></span></pre>
+        </div>
+        <div class="pill a zoom" data-at="2.4" style="left:1240px;top:250px">🔗 slides.example.com/d/1</div>
+        <div class="bubble a" data-at="3.2" style="left:1260px;top:420px;max-width:520px"><b>Sophie Laurent</b>Design lead</div>
+        <div class="bubble a" data-at="3.6" style="left:1340px;top:580px;max-width:520px"><b>Karim Benali</b>Product</div>
+        <div class="bubble a" data-at="4.0" style="left:1260px;top:740px;max-width:520px"><b>A client</b>Signed in with their own account</div>
+      </section>
+
+      <!-- 6. Review -->
+      <section class="scene light" data-scene="review">
+        <div class="frame a fade" data-at="0" style="left:200px;top:36px;width:1520px">
+          <div class="bar"><i></i><i></i><i></i><span>slides.example.com/d/1#/5</span></div>
+          <div class="shot" style="aspect-ratio:16/10">
+            <img class="a fade" data-at="0" data-out="3.0" src="../assets/shots/slide-chiffre-v1.jpg" alt="" style="position:absolute;inset:0">
+            <img class="a fade" data-at="2.8" data-out="8.2" data-kb="3,8.2,1,1.08" style="position:absolute;inset:0;--ox:75%;--oy:35%" src="../assets/shots/review-v1.jpg" alt="">
+            <img class="a fade" data-at="8.0" data-kb="8,13.5,1,1.08" style="position:absolute;inset:0;--ox:75%;--oy:35%" src="../assets/shots/review-edit.jpg" alt="">
+          </div>
+        </div>
+        <div class="pill dark a zoom" data-at="1.4" data-out="3.0" style="left:820px;top:480px;font-size:40px;padding:22px 40px">Press <b style="background:var(--ochre);color:var(--ink);border-radius:10px;padding:2px 16px">C</b></div>
+        <div class="cursor a fade" data-at="3.4" data-out="7.6" data-path="3.4:900,760;4.4:400,640" style="left:900px;top:760px"><svg viewBox="0 0 24 24"><path d="M4 2l16 9-7 2-3 7z" fill="#fff" stroke="#1d1612" stroke-width="1.5" stroke-linejoin="round"/></svg></div>
+        <div class="sid a zoom" data-at="4.8" data-out="8.0" style="left:470px;top:560px">data-sid = chiffre.h1</div>
+        <div class="sid a zoom" data-at="9.4" style="left:300px;top:720px;background:#7c3aed">text edit · cover.p1</div>
+      </section>
+
+      <!-- 7. Ask -->
+      <section class="scene night" data-scene="ask">
+        <div class="term a zoom" data-at="0" style="left:240px;top:100px;width:1440px">
+          <div class="bar"><i></i><i></i><i></i><b>claude</b></div>
+<pre><span class="p">&gt;</span> <span class="u" data-typed="fix deck 1" data-at="0.4" data-speed="9"></span><span class="caret"></span>
+
+<span class="a fade" data-at="2.2"><span class="v">⏺ peitho · get_feedback</span> <span class="d">(deck: 1)</span></span>
+<span class="a fade" data-at="2.8">  <span class="d">⎿</span> 2 open comments, 1 pending edit</span>
+<span class="a fade" data-at="3.4">     <span class="d">cover  </span>  edit “…et l’outil de slides qui porte son nom”  <span class="d">Sophie</span></span>
+<span class="a fade" data-at="3.8">     <span class="d">chiffre</span>  “Name the three levers under it”              <span class="d">Sophie</span></span>
+<span class="a fade" data-at="4.2">     <span class="d">fin    </span>  “Add the repository link here”                <span class="d">Karim</span></span>
+
+<span class="a fade" data-at="5.4"><span class="v">⏺ peitho · get_slide</span> <span class="d">(chiffre) → Markdown, line 58</span></span></pre>
+        </div>
+      </section>
+
+      <!-- 8. Fix -->
+      <section class="scene night" data-scene="fix">
+        <div class="term a left" data-at="0" style="left:110px;top:120px;width:1000px">
+          <div class="bar"><i></i><i></i><i></i><b>slides.md · +5 −2</b></div>
+<pre><span class="a fade" data-at="0.2"><span class="u"># 3</span></span>
+<span class="a fade add" data-at="0.6">+ **Ethos · Pathos · Logos**</span>
+<span class="a fade" data-at="0.8">  leviers, un seul objectif : convaincre</span>
+
+<span class="a fade del" data-at="1.2">- La déesse grecque de la persuasion, et pourquoi…</span>
+<span class="a fade add" data-at="1.4">+ La déesse grecque de la persuasion, et l’outil…</span>
+
+<span class="a fade add" data-at="1.8">+ **github.com/mmornati/peitho**</span></pre>
+        </div>
+        <div class="pill a zoom" data-at="2.4" style="left:1180px;top:170px">publish_deck → version 2</div>
+        <div class="bubble agent a right" data-at="3.4" style="left:1180px;top:330px;max-width:620px"><b>Claude for Marco <span class="tag">agent</span></b>Done in v2: “Ethos · Pathos · Logos” now sits under the 3.</div>
+        <div class="bubble agent a right" data-at="4.2" style="left:1180px;top:560px;max-width:620px"><b>Claude for Marco <span class="tag">agent</span></b>Done in v2: the repository link is on the closing slide.</div>
+        <div class="pill dark a zoom" data-at="5.0" style="left:1180px;top:800px;background:#14532d;color:#dcfce7">✓ 2 resolved · 1 edit applied</div>
+      </section>
+
+      <!-- 9. Live -->
+      <section class="scene night" data-scene="live">
+        <div class="wipe a fade" data-at="0" data-wipe="0.8,2.6" style="left:240px;top:80px;width:1440px">
+          <img src="../assets/shots/compare-v1.jpg" alt="">
+          <img class="v2" src="../assets/shots/compare-v2.jpg" alt="">
+          <div class="line"></div>
+        </div>
+        <div class="pill a zoom" data-at="0.4" data-out="2.2" style="left:280px;top:110px;background:rgba(0,0,0,.7);color:#fff;box-shadow:none;font-size:24px">v1</div>
+        <div class="pill a zoom" data-at="3.0" style="left:1160px;top:110px;font-size:26px">v2 · same link · for everyone</div>
+        <div class="pill dark a" data-at="4.4" style="left:1160px;top:200px;font-size:24px;background:#2a211b">🕘 history: every version, every thread</div>
+      </section>
+
+      <!-- 10. Notify -->
+      <section class="scene sand" data-scene="notify">
+        <div class="chat a zoom" data-at="0" style="left:330px;top:80px;width:1260px">
+          <div class="head"># slides-review <small>Slack or Google Chat</small></div>
+          <div class="msg a" data-at="0.5"><img src="../assets/logo.svg" alt=""><div><div class="who">Peitho<span class="app">APP</span><small>9:03 AM</small></div><div class="txt">💬 <b>Sophie Laurent</b> commented on slide chiffre of <a>Peitho, déesse de la persuasion</a></div></div></div>
+          <div class="msg a" data-at="1.3"><img src="../assets/logo.svg" alt=""><div><div class="who">Peitho<span class="app">APP</span><small>9:12 AM</small></div><div class="txt">🆕 <b>Claude for Marco</b> (agent) published version 2 of <a>Peitho, déesse de la persuasion</a></div></div></div>
+          <div class="msg a" data-at="2.1"><img src="../assets/logo.svg" alt=""><div><div class="who">Peitho<span class="app">APP</span><small>9:12 AM</small></div><div class="txt">✅ <b>Claude for Marco</b> (agent) resolved comment #1 on slide chiffre</div></div></div>
+          <div class="msg a" data-at="2.9"><img src="../assets/logo.svg" alt=""><div><div class="who">Peitho<span class="app">APP</span><small>9:12 AM</small></div><div class="txt">✅ <b>Claude for Marco</b> (agent) resolved comment #2 on slide fin</div></div></div>
+        </div>
+      </section>
+
+      <!-- 11. Teams -->
+      <section class="scene light" data-scene="team">
+        <div class="pad" style="top:110px">
+          <div class="a" data-at="0.3"><div class="colhead">Single sign-on</div>
+            <div class="badges"><span class="badge a" data-at="0.6">Google Workspace</span><span class="badge a" data-at="1.2">Microsoft Entra ID</span><span class="badge a" data-at="1.8">Okta</span><span class="badge a" data-at="2.4">Keycloak</span><span class="badge a" data-at="2.8">any OpenID Connect provider</span></div></div>
+          <div class="a" data-at="4.4" style="margin-top:80px"><div class="colhead">Roles on every deck</div>
+            <div class="ladder"><span class="badge">Viewer</span><span>‹</span><span class="badge">Commenter</span><span>‹</span><span class="badge">Editor</span><span>‹</span><span class="badge" style="background:var(--clay)">Owner</span></div></div>
+          <div class="a" data-at="8.2" style="margin-top:80px"><div class="colhead">Runs where you want</div>
+            <div class="badges"><span class="badge a" data-at="8.5">🐳 Docker image<small>amd64 · arm64, distroless</small></span><span class="badge a" data-at="9.6">Files<small>one folder to back up</small></span><span class="badge a" data-at="10.4">PostgreSQL<small>several instances</small></span><span class="badge a" data-at="11.0">One Go binary<small>Linux · macOS · Windows</small></span></div></div>
+        </div>
+      </section>
+
+      <!-- 12. Outro -->
+      <section class="scene night" data-scene="outro">
+        <div style="position:absolute;left:0;right:0;top:130px;text-align:center">
+          <img class="a zoom" data-at="0" src="../assets/logo.svg" alt="" style="width:150px;margin:0 auto 40px">
+          <p class="mid a" data-at="0.6">Write with your agent.</p>
+          <p class="mid a" data-at="1.6">Review with your team.</p>
+          <p class="mid a" data-at="2.8"><em>Persuade your audience.</em></p>
+          <div class="meander draw" data-at="3.6" style="width:700px;margin:46px auto 0"></div>
+          <p class="a" data-at="4.4" style="font:600 40px var(--mono);margin-top:40px;color:var(--ochre)">github.com/mmornati/peitho</p>
+          <p class="a" data-at="5.0" style="font-size:26px;color:#a8998a;margin-top:14px">Open source · Apache-2.0</p>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div class="cc" aria-live="off" data-cc></div>
+
+  <button class="poster" type="button" data-poster aria-label="Play the video">
+    <span class="in">
+      <img src="../assets/logo.svg" alt="">
+      <h1>Peitho, <em>in two minutes</em></h1>
+      <p>Slides your agent writes, your team reviews, and your agent fixes.</p>
+      <span class="play"><svg viewBox="0 0 24 24"><path d="M6 4v16l14-8z"/></svg></span>
+      <small>Voice over in English · captions on · 1:48</small>
+    </span>
+  </button>
+
+  <div class="end">
+    <div class="row">
+      <button type="button" data-replay class="ghost">↻ Watch again</button>
+      <a href="https://github.com/mmornati/peitho" target="_top">Get Peitho on GitHub</a>
+      <a href="../docs/" target="_top" class="ghost">Read the docs</a>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button type="button" data-play aria-label="Play"><svg viewBox="0 0 24 24" data-icon-play><path d="M6 4v16l14-8z"/></svg><svg viewBox="0 0 24 24" data-icon-pause hidden><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button>
+    <span class="time" data-time>0:00 / 1:48</span>
+    <div class="seek" data-seek role="slider" aria-label="Seek" tabindex="0" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div class="track"></div><div class="fill" data-fill></div><div class="knob" data-knob></div><div class="chap" data-chap></div>
+    </div>
+    <span class="chapter" data-chapter></span>
+    <button type="button" data-cc-toggle aria-pressed="true" aria-label="Captions"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zm2 2v10h14V7zm2 3h4v1.5H8.5v1H11V14H7zm6 0h4v1.5h-2.5v1H17V14h-4z"/></svg></button>
+    <button type="button" data-mute aria-pressed="true" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg></button>
+    <button type="button" data-fs aria-label="Fullscreen"><svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z"/></svg></button>
+  </div>
+  <div class="toast" data-toast></div>
+  <audio data-audio preload="none"></audio>
+</div>
+
+<footer>Made with HTML, CSS and a few lines of JavaScript: no video file, nothing to install. Voice generated with the open <a href="https://huggingface.co/hexgrad/Kokoro-82M">Kokoro</a> model. Shortcuts: <b>Space</b> play/pause · <b>←/→</b> 5 s · <b>C</b> captions · <b>F</b> fullscreen · <b>M</b> mute.</footer>
+
+<script src="video.js" defer></script>
+</body>
+</html>

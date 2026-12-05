@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en" class="no-js">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Peitho · Slides your agent writes, your team reviews, and your agent fixes</title>
+  <meta name="description" content="Peitho is an open source review loop for slide decks written by coding agents: Markdown to single-file HTML, comments on the deployed deck, fixes through MCP, a new version for everyone.">
+  <meta name="theme-color" content="#c2410c">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <meta property="og:title" content="Peitho · the review loop for agent-written slides">
+  <meta property="og:description" content="Write with your agent, review with your team, persuade your audience. Open source, Apache-2.0.">
+  <meta property="og:image" content="assets/shots/review-v2.jpg">
+  <meta property="og:type" content="website">
+  <link rel="stylesheet" href="assets/site.css">
+  <script>document.documentElement.classList.remove('no-js')</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="assets/logo.svg" alt="" width="30" height="30">Peitho</a>
+    <ul>
+      <li><a href="#problem">Why</a></li>
+      <li><a href="#loop">How it works</a></li>
+      <li><a href="#features">Features</a></li>
+      <li><a href="#video">Video</a></li>
+      <li><a href="#start">Get started</a></li>
+      <li><a href="docs/">Docs</a></li>
+    </ul>
+    <a class="gh" href="https://github.com/mmornati/peitho"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.72 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>GitHub</a>
+  </div>
+</header>
+
+<main id="main">
+
+<!-- I. Exordium: catch the audience -->
+<section class="hero">
+  <div class="wrap">
+    <div>
+      <div class="eyebrow"><span class="num">I</span> Exordium</div>
+      <h1><span class="line">Your agent writes the slides.</span> <span class="line">Your team reviews them.</span> <span class="line"><em>Your agent fixes them.</em></span></h1>
+      <p class="lead">Peitho is an open source review loop for decks written by coding agents. Reviewers comment right on the deployed slides, like in Google Slides. You tell Claude Code or Copilot “fix deck 1”, and a new version is live for everyone.</p>
+      <div class="cta">
+        <a class="btn primary" href="#video"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>Watch the 2-minute video</a>
+        <a class="btn ghost" href="#start">Get started</a>
+      </div>
+      <div class="install"><span><span class="p">$</span> go install github.com/mmornati/peitho/cmd/peitho@latest</span><button class="copy" data-copy="go install github.com/mmornati/peitho/cmd/peitho@latest">Copy</button></div>
+      <p class="meta">Apache-2.0 · one Go binary · Docker image · self-hosted, your decks stay yours</p>
+    </div>
+    <div class="stage">
+      <div class="frame">
+        <div class="bar"><i></i><i></i><i></i><span class="url">slides.example.com/d/1#/5</span></div>
+        <img src="assets/shots/review-v2.jpg" width="2880" height="1800" alt="A Peitho deck in review mode: the slide shows a big 3 with 'Ethos, Pathos, Logos' under it, and the side panel shows Sophie's comment answered and resolved by 'Claude for Marco', tagged agent.">
+      </div>
+      <div class="bubble b1"><b>Sophie Laurent</b>A big “3” alone says nothing. Name the three levers under it.</div>
+      <div class="bubble b2 agent"><b>Claude for Marco <span class="tag">agent</span></b>Done in v2: “Ethos · Pathos · Logos” now sits under the 3.</div>
+      <div class="bubble b3"><b>#slides-review</b>🆕 Claude for Marco published version 2</div>
+    </div>
+  </div>
+</section>
+<div class="meander" aria-hidden="true"></div>
+
+<!-- II. Narratio: the facts -->
+<section class="dark" id="problem">
+  <div class="wrap">
+    <div class="eyebrow"><span class="num">II</span> Narratio</div>
+    <h2>Agents write a deck in seconds. <em>Feedback still takes days.</em></h2>
+    <p class="lead">Coding agents are great at slides as code: HTML, Markdown, a few prompts and the talk is ready. Then the review starts, and the loop breaks.</p>
+    <div class="pains">
+      <div class="pain reveal"><div class="n">1</div><h3>Scattered feedback</h3><p>Comments arrive in chats, emails and annotated screenshots, each one about “the slide with the chart”.</p></div>
+      <div class="pain reveal"><div class="n">2</div><h3>Re-prompting by hand</h3><p>You copy every remark back into a prompt and explain where it applies. Again, for every round.</p></div>
+      <div class="pain reveal"><div class="n">3</div><h3>Outsiders left out</h3><p>Clients and partners can't open your repo or your agent. They can only send a PDF back.</p></div>
+      <div class="pain reveal"><div class="n">4</div><h3>Which version?</h3><p>Files called final-v3-really-final. Nobody knows what was fixed, by whom, or why.</p></div>
+    </div>
+    <p class="answer reveal">Peitho puts the comments <b>on the slides</b>, gives them to <b>your agent</b>, and puts the fixed deck <b>back in front of everyone</b>.</p>
+  </div>
+</section>
+<div class="meander light" aria-hidden="true" style="background-color:var(--night)"></div>
+
+<!-- III. Confirmatio: the proof -->
+<section id="loop">
+  <div class="wrap">
+    <div class="eyebrow"><span class="num">III</span> Confirmatio</div>
+    <h2>One loop, <em>six steps</em>, played for real.</h2>
+    <p class="lead">Every screen below comes from a real run: the demo deck, two reviewers, and an agent working through MCP. Click a step, or let it play.</p>
+
+    <div class="loop" data-loop>
+      <ol class="steps" role="tablist" aria-label="The review loop">
+        <li><button role="tab" aria-selected="true" aria-controls="p-write" id="t-write"><b>Write</b><span>Your agent writes the deck in Markdown.</span><span class="progress"><i></i></span></button></li>
+        <li><button role="tab" aria-selected="false" aria-controls="p-publish" id="t-publish"><b>Publish</b><span>One command, one link to share.</span><span class="progress"><i></i></span></button></li>
+        <li><button role="tab" aria-selected="false" aria-controls="p-review" id="t-review"><b>Review</b><span>Comment or edit any element, in the browser.</span><span class="progress"><i></i></span></button></li>
+        <li><button role="tab" aria-selected="false" aria-controls="p-ask" id="t-ask"><b>Ask</b><span>“Fix deck 1”, to Claude Code or Copilot.</span><span class="progress"><i></i></span></button></li>
+        <li><button role="tab" aria-selected="false" aria-controls="p-live" id="t-live"><b>Republish</b><span>Version 2, threads answered and resolved.</span><span class="progress"><i></i></span></button></li>
+        <li><button role="tab" aria-selected="false" aria-controls="p-notify" id="t-notify"><b>Notify</b><span>The team hears about it in their chat.</span><span class="progress"><i></i></span></button></li>
+      </ol>
+
+      <div class="view">
+        <div class="panel on" id="p-write" role="tabpanel" aria-labelledby="t-write">
+          <div class="term">
+            <div class="bar"><i></i><i></i><i></i><span>examples/demo/slides.md</span></div>
+<pre><span class="d">---
+title: Peitho, déesse de la persuasion
+theme: fresco
+---</span>
+
+<span class="t">&lt;!-- layout: big-number --&gt;</span>
+<span class="t">&lt;!-- id: chiffre --&gt;</span>
+
+<span class="u"># 3</span>
+
+leviers, un seul objectif : convaincre
+
+<span class="d">---</span>
+
+<span class="t">&lt;!-- id: boucle --&gt;</span>
+
+<span class="u">## La boucle de revue</span>
+
+1. L'agent écrit le deck et le publie sur le serveur
+2. Les relecteurs commentent ou éditent le rendu
+<span class="cursor"></span></pre>
+          </div>
+          <p class="caption">Plain Markdown with <code>---</code> between slides. Layouts and stable slide ids are HTML comments, so the file stays readable and diff-friendly.</p>
+        </div>
+
+        <div class="panel" id="p-publish" role="tabpanel" aria-labelledby="t-publish" hidden>
+          <div class="term">
+            <div class="bar"><i></i><i></i><i></i><span>~/talks/peitho-demo</span></div>
+<pre><span class="p">$</span> <span class="u">peitho lint slides.md</span>
+slides.md: <span class="g">no issues</span> (8 slides)
+
+<span class="p">$</span> <span class="u">peitho publish -m "First draft"</span>
+<span class="g">Published deck 1 version 1:</span> https://slides.example.com/d/1
+
+<span class="p">$</span> <span class="u">peitho build slides.md</span>
+built dist/index.html (8 slides, theme fresco, 27 KB)
+<span class="cursor"></span></pre>
+          </div>
+          <p class="caption">The server keeps every version. The same Markdown also builds to a single self-contained HTML file you can email, print to PDF or open on a plane.</p>
+        </div>
+
+        <div class="panel" id="p-review" role="tabpanel" aria-labelledby="t-review" hidden>
+          <div class="frame">
+            <div class="bar"><i></i><i></i><i></i><span class="url">slides.example.com/d/1#/1</span></div>
+            <img src="assets/shots/review-edit.jpg" loading="lazy" width="2880" height="1800" alt="Review mode on the cover slide: Sophie proposes a text edit, shown as the old text struck through in red and the new text in green.">
+          </div>
+          <p class="caption">Reviewers press <code>C</code>, click a title, a bullet or an image, then comment or rewrite the text. Every element has a stable <code>data-sid</code>, so feedback stays anchored across versions.</p>
+        </div>
+
+        <div class="panel" id="p-ask" role="tabpanel" aria-labelledby="t-ask" hidden>
+          <div class="term">
+            <div class="bar"><i></i><i></i><i></i><span>claude</span></div>
+<pre><span class="p">&gt;</span> <span class="u">fix deck 1</span>
+
+<span class="a">⏺ peitho · get_feedback</span> <span class="d">(deck: 1)</span>
+  <span class="d">⎿</span> 2 open comments, 1 pending edit
+     <span class="d">cover</span>    edit  “…et l’outil de slides qui porte son nom” <span class="d">· Sophie</span>
+     <span class="d">chiffre</span>  “Name the three levers under it” <span class="d">· Sophie</span>
+     <span class="d">fin</span>      “Add the repository link here” <span class="d">· Karim</span>
+
+<span class="a">⏺ Update</span> <span class="d">slides.md (+5 −2)</span>
+<span class="a">⏺ peitho · publish_deck</span> <span class="d">(deck: 1)</span>
+  <span class="d">⎿</span> <span class="g">version 2 published</span>
+<span class="a">⏺ peitho · resolve_comment</span> <span class="d">×2</span>  <span class="a">⏺ peitho · set_edit_status</span> <span class="d">applied</span>
+
+All three points are fixed in version 2 and every thread is answered.
+<span class="cursor"></span></pre>
+          </div>
+          <p class="caption">The MCP server gives the agent the comments grouped by slide, with the Markdown and line of each slide. It works with any MCP client: Claude Code, GitHub Copilot, Codex…</p>
+        </div>
+
+        <div class="panel" id="p-live" role="tabpanel" aria-labelledby="t-live" hidden>
+          <div class="frame">
+            <div class="bar"><i></i><i></i><i></i><span class="url">slides.example.com/d/1#/5</span></div>
+            <img src="assets/shots/review-v2.jpg" loading="lazy" width="2880" height="1800" alt="Version 2 of the deck: the slide now shows 'Ethos · Pathos · Logos' and the comment thread shows the agent's reply, resolved in v2.">
+          </div>
+          <p class="caption">Same link, version 2 for everyone. Each thread says what changed and in which version it was resolved. Text edits are marked applied.</p>
+        </div>
+
+        <div class="panel" id="p-notify" role="tabpanel" aria-labelledby="t-notify" hidden>
+          <div class="chat">
+            <div class="head"># slides-review <small>· your team chat</small></div>
+            <div class="msgs" data-hooks></div>
+          </div>
+          <p class="caption">Set <code>PEITHO_WEBHOOKS</code> to a Slack or Google Chat webhook (or any URL, with signed JSON). These messages are the events of the real run above.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap">
+    <div class="eyebrow"><span class="num">✦</span> Before · after</div>
+    <h2>Drag to see what <em>one prompt</em> changed.</h2>
+    <div class="compare reveal" data-compare>
+      <img src="assets/shots/compare-v1.jpg" loading="lazy" alt="Version 1: a big 3 with only 'leviers, un seul objectif : convaincre' under it.">
+      <img class="after" src="assets/shots/compare-v2.jpg" loading="lazy" alt="Version 2: the agent added 'Ethos · Pathos · Logos' under the 3.">
+      <span class="lab l">v1 · reviewed</span><span class="lab r">v2 · fixed by the agent</span>
+      <div class="handle"><button aria-label="Move the comparison slider" role="slider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="12">⇆</button></div>
+    </div>
+  </div>
+</section>
+
+<section class="dark" id="video">
+  <div class="wrap">
+    <div class="eyebrow"><span class="num">▶</span> In two minutes</div>
+    <h2>The whole loop, <em>narrated</em>.</h2>
+    <p class="lead">A short explainer with voice over and captions, built in plain JavaScript: share the link, it plays in any browser.</p>
+    <div class="video"><iframe src="video/?embed=1" title="Peitho explained, a two-minute video" loading="lazy" allow="fullscreen; autoplay"></iframe></div>
+    <p class="caption" style="color:#a8998a">Open it on its own page: <a href="video/" style="color:var(--ochre)">mmornati.github.io/peitho/video</a></p>
+  </div>
+</section>
+
+<section id="features">
+  <div class="wrap">
+    <div class="eyebrow"><span class="num">✦</span> What you get</div>
+    <h2>Slides as code, <em>reviewed like a document</em>.</h2>
+    <div class="features">
+      <div class="feature reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16v16H4z"/><path d="M8 15V9l3 3 3-3v6M17 13l-1.5 2L14 13"/></svg></div><h3>Markdown in, one HTML out</h3><p>A Markdown dialect close to Slidev and Marp, with layouts, two columns, big numbers, quotes, code and notes. The output is one self-contained file that works offline.</p></div>
+      <div class="feature reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 7h10M7 12h6M4 4h16v12H8l-4 4z"/></svg></div><h3>Review on the real slides</h3><p>Comment on any element, propose text edits, reply, resolve, reopen. Comments are anchored to stable ids (<code>chiffre.h1</code>) and survive new versions.</p></div>
+      <div class="feature reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M5 19l3-3M16 8l3-3"/></svg></div><h3>An MCP server for your agent</h3><p><code>get_feedback</code>, <code>publish_deck</code>, <code>reply_comment</code>, <code>resolve_comment</code>… plus a <code>fix_deck</code> prompt. Your agent fixes locally or straight on the server.</p></div>
+      <div class="feature reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div><h3>SSO and roles</h3><p>OpenID Connect with Google Workspace, Entra ID, Okta or Keycloak. Owners, editors, commenters and viewers per deck. MCP clients sign in with OAuth 2.1, as you.</p></div>
+      <div class="feature reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21h4"/></svg></div><h3>Notifications</h3><p>New comments, agent replies, resolutions and versions go to Slack, Google Chat, or any endpoint as signed JSON.</p></div>
+      <div class="feature reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></div><h3>Self-hosted, small</h3><p>One Go binary or a distroless Docker image. Files by default, PostgreSQL for several instances. Compose example with HTTPS included.</p></div>
+    </div>
+
+    <div class="themes" data-themes>
+      <div class="tabs" role="tablist" aria-label="Themes">
+        <button role="tab" aria-selected="true" data-theme="fresco"><b>Fresco</b>Keynotes and storytelling</button>
+        <button role="tab" aria-selected="false" data-theme="agora"><b>Agora</b>Business and clients</button>
+        <button role="tab" aria-selected="false" data-theme="nyx"><b>Nyx</b>Tech talks and demos</button>
+        <div class="mdcode"><span class="k">theme:</span> <span data-theme-name>fresco</span><br><span class="k">brand:</span><br>&nbsp;&nbsp;<span class="k">primary:</span> "#0B5FFF"</div>
+      </div>
+      <div class="shots">
+        <img data-shot="cover" src="assets/shots/theme-fresco-cover.jpg" loading="lazy" alt="Cover slide of the demo deck in the fresco theme">
+        <img data-shot="rhetorique" src="assets/shots/theme-fresco-rhetorique.jpg" loading="lazy" alt="Two-column slide of the demo deck in the fresco theme">
+      </div>
+    </div>
+  </div>
+</section>
+
+<section style="background:var(--sand)">
+  <div class="wrap">
+    <div class="eyebrow"><span class="num">✦</span> Who it is for</div>
+    <h2>For every deck that <em>has to convince</em> someone.</h2>
+    <div class="cases">
+      <div class="case reveal"><h3>Consultants and sales</h3><p>Client proposals reviewed by the client, at the client's pace, without sending files back and forth.</p></div>
+      <div class="case reveal"><h3>Engineering talks</h3><p>Conference talks and tech reviews written next to the code, with comments from the team before the big day.</p></div>
+      <div class="case reveal"><h3>Leadership updates</h3><p>Quarterly reviews where five people comment the same night, and the agent folds it all in by the morning.</p></div>
+      <div class="case reveal"><h3>Teaching and training</h3><p>Course material that colleagues and students correct directly on the slide, version after version.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- IV. Refutatio: answer the objections -->
+<section>
+  <div class="wrap">
+    <div class="eyebrow"><span class="num">IV</span> Refutatio</div>
+    <h2>What Peitho is <em>not</em>.</h2>
+    <div class="not">
+      <div class="reveal"><h3>Not a hosted service</h3><p>You run the server. Decks, comments and accounts stay on your machines; nothing calls home.</p></div>
+      <div class="reveal"><h3>Not a WYSIWYG editor</h3><p>The source of truth is Markdown in your repository. Reviewers suggest, the agent (or you) applies.</p></div>
+      <div class="reveal"><h3>Not tied to one agent</h3><p>Anything that speaks MCP can drive it: Claude Code, GitHub Copilot, Codex, your own scripts. The HTTP API is documented too.</p></div>
+      <div class="reveal"><h3>Not a black box</h3><p>Every manual edit, reply and version is kept, so the agent follows your lead and you can see who changed what, and why.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- V. Peroratio: the call to action -->
+<section id="start" style="background:var(--sand)">
+  <div class="wrap">
+    <div class="eyebrow"><span class="num">V</span> Peroratio</div>
+    <h2>Running in <em>three commands</em>.</h2>
+    <div class="qs">
+      <div class="s reveal"><h3>1 · Write</h3><p>Install the CLI and start from a deck that shows every layout.</p>
+<pre>go install github.com/mmornati/peitho/cmd/peitho@latest
+peitho new my-talk --theme agora
+peitho build my-talk/slides.md</pre></div>
+      <div class="s reveal"><h3>2 · Share</h3><p>Start the review server (or the Docker image) and publish.</p>
+<pre>peitho serve
+peitho publish my-talk/slides.md
+<span class="c"># or: docker run -p 8790:8790 ghcr.io/mmornati/peitho</span></pre></div>
+      <div class="s reveal"><h3>3 · Fix</h3><p>Connect your agent once, then just ask it.</p>
+<pre>claude mcp add --transport http \
+  peitho http://127.0.0.1:8790/mcp
+<span class="c"># then, in Claude Code:</span>
+&gt; fix deck 1</pre></div>
+    </div>
+    <p class="lead" style="font-size:17px">Next: <a href="docs/format/">the deck format</a>, <a href="docs/themes/">themes</a>, <a href="docs/review/">review and MCP</a>, <a href="docs/auth/">SSO and roles</a>, <a href="docs/deploy/">deployment</a>.</p>
+  </div>
+</section>
+
+<section class="closing">
+  <div class="wrap">
+    <h2>Write with your agent. Review with your team. <em>Persuade your audience.</em></h2>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/mmornati/peitho">Star Peitho on GitHub</a>
+      <a class="btn ghost" href="docs/">Read the docs</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="./"><img src="assets/logo.svg" alt="" width="26" height="26">Peitho</a>
+    <span>Apache-2.0 · © 2026 Marco Mornati · Named after Πειθώ, the Greek goddess of persuasion · No cookies, no trackers.</span>
+    <nav><a href="docs/">Docs</a><a href="video/">Video</a><a href="https://github.com/mmornati/peitho">GitHub</a><a href="https://github.com/mmornati/peitho/blob/main/SECURITY.md">Security</a></nav>
+  </div>
+</footer>
+
+<script src="assets/site.js" defer></script>
+</body>
+</html>

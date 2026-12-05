@@ -1,0 +1,86 @@
+{
+  "hooks": [
+    {
+      "kind": "version",
+      "deckId": 1,
+      "deckTitle": "Peitho, déesse de la persuasion",
+      "version": 1,
+      "author": "",
+      "agent": false,
+      "body": "First draft"
+    },
+    {
+      "kind": "comment",
+      "deckId": 1,
+      "deckTitle": "Peitho, déesse de la persuasion",
+      "commentId": 1,
+      "version": 1,
+      "slide": "chiffre",
+      "author": "Sophie Laurent",
+      "agent": false,
+      "body": "A big \"3\" alone says nothing. Name the three levers under it: ethos, pathos, logos."
+    },
+    {
+      "kind": "comment",
+      "deckId": 1,
+      "deckTitle": "Peitho, déesse de la persuasion",
+      "commentId": 2,
+      "version": 1,
+      "slide": "fin",
+      "author": "Karim Benali",
+      "agent": false,
+      "body": "Add the repository link here so people can try it after the talk."
+    },
+    {
+      "kind": "version",
+      "deckId": 1,
+      "deckTitle": "Peitho, déesse de la persuasion",
+      "version": 2,
+      "author": "Claude for Marco",
+      "agent": true,
+      "body": "Apply review: name the three levers, add the repo link, reword the cover"
+    },
+    {
+      "kind": "reply",
+      "deckId": 1,
+      "deckTitle": "Peitho, déesse de la persuasion",
+      "commentId": 1,
+      "slide": "chiffre",
+      "author": "Claude for Marco",
+      "agent": true,
+      "body": "Done in v2: \"Ethos · Pathos · Logos\" now sits under the 3."
+    },
+    {
+      "kind": "status",
+      "deckId": 1,
+      "deckTitle": "Peitho, déesse de la persuasion",
+      "commentId": 1,
+      "version": 2,
+      "slide": "chiffre",
+      "author": "Claude for Marco",
+      "agent": true,
+      "status": "resolved"
+    },
+    {
+      "kind": "reply",
+      "deckId": 1,
+      "deckTitle": "Peitho, déesse de la persuasion",
+      "commentId": 2,
+      "slide": "fin",
+      "author": "Claude for Marco",
+      "agent": true,
+      "body": "Done in v2: the repository link is on the closing slide."
+    },
+    {
+      "kind": "status",
+      "deckId": 1,
+      "deckTitle": "Peitho, déesse de la persuasion",
+      "commentId": 2,
+      "version": 2,
+      "slide": "fin",
+      "author": "Claude for Marco",
+      "agent": true,
+      "status": "resolved"
+    }
+  ]
+}

@@ -173,6 +173,7 @@ func FuzzParse(f *testing.F) {
 	f.Add("# A\n---\n# B\n")
 	f.Add("---\ntitle: x\n---\n<!-- layout: cover -->\n# A\n<!-- notes: n -->\n")
 	f.Add("```\n---\n```\n")
+	f.Add("---\ntheme: seriph\nmdc: true\n---\n# A\n<!-- n -->\n---\nlayout: two-cols-header\nhide: false\n---\n# B\n::left::\nx\n::right::\ny\n")
 	f.Fuzz(func(t *testing.T, src string) {
 		d, err := Parse([]byte(src))
 		if err != nil {

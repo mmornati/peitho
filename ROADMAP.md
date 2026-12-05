@@ -37,4 +37,4 @@ Peitho is built in small, usable steps. Each version is useful on its own.
 
 - [ ] SAML
 - [ ] Pixel diff of rendered slides (screenshots), for CSS and theme changes
-- [ ] Slidev-compatible input
+- [x] Slidev-compatible input: per-slide frontmatter, notes, layouts mapped, `peitho convert`

@@ -63,7 +63,16 @@ func CheckIn(d *deck.Deck, baseDir, root string) []Issue {
 	}
 
 	if _, err := theme.LoadIn(d.Meta.Theme, baseDir, root); err != nil {
-		out = append(out, Issue{Line: 1, Rule: "theme", Severity: Error, Message: err.Error()})
+		if d.Slidev && deck.SlidevTheme(d.Meta.Theme) {
+			out = append(out, Issue{Line: 1, Rule: "slidev", Severity: Warning, Message: fmt.Sprintf("Slidev theme %q is not available in Peitho: the default theme is used", d.Meta.Theme)})
+		} else {
+			out = append(out, Issue{Line: 1, Rule: "theme", Severity: Error, Message: err.Error()})
+		}
+	}
+	for _, s := range d.Slides {
+		for _, c := range s.Compat {
+			add(s, "slidev", Warning, c)
+		}
 	}
 
 	known := map[string]bool{}

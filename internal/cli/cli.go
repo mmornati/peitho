@@ -27,6 +27,7 @@ Usage:
                                             Build a single-file HTML deck
   peitho lint <deck.md> [--json]            Check a deck for problems
   peitho inspect <deck.md>                  Print the deck structure as JSON
+  peitho convert <deck.md> [-o FILE]        Rewrite a deck (e.g. a Slidev one) in Peitho's format
   peitho themes [list]                      List the built-in themes
   peitho themes preview <deck.md> [-o DIR]  Build the deck in every built-in theme
   peitho serve [--addr HOST:PORT] [--data DIR] [--url URL] [--oidc-issuer URL ...]
@@ -66,6 +67,8 @@ func Run(args []string, stdout, stderr io.Writer, version string) int {
 		err = cmdBuild(args[1:], stdout, stderr)
 	case "lint":
 		err = cmdLint(args[1:], stdout)
+	case "convert":
+		err = cmdConvert(args[1:], stdout, stderr)
 	case "inspect":
 		err = cmdInspect(args[1:], stdout)
 	case "themes":

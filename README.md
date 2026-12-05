@@ -99,6 +99,7 @@ To share decks with your team, turn on SSO (Google Workspace, Entra ID, Okta, Ke
 | `peitho build <deck.md> [-o FILE] [--theme NAME\|PATH] [--strict] [--no-lint]` | build the single-file HTML |
 | `peitho lint <deck.md> [--json]` | check the deck |
 | `peitho inspect <deck.md>` | deck structure as JSON |
+| `peitho convert <deck.md> [-o FILE]` | rewrite a deck (for example a [Slidev](docs/format.md#coming-from-slidev) one) in Peitho's format |
 | `peitho themes [list]` / `peitho themes preview <deck.md> [-o DIR]` | list or compare themes |
 | `peitho serve [--addr] [--data] [--url]` | run the review server and the MCP server |
 | `peitho publish <deck.md> [--server] [--deck ID\|--new] [-m MSG]` | publish a new version |

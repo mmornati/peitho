@@ -21,6 +21,7 @@ Peitho builds a Markdown file into one self-contained HTML presentation.
 - Directives at the top of a slide: `<!-- layout: NAME -->`, `<!-- id: slug -->`, `<!-- image: path -->`.
 - Layouts: `default`, `cover`, `section`, `two-cols` (split with a `::right::` line), `image-right` (needs `image`), `quote`, `big-number`, `center`.
 - Speaker notes: `<!-- notes: ... -->`.
+- A Slidev deck (per-slide YAML frontmatter) builds as it is; when asked to move it to Peitho, run `peitho convert slides.md -o slides.md.new`, check it, then replace the file.
 
 ## Rules
 

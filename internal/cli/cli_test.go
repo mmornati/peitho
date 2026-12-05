@@ -159,3 +159,43 @@ func TestUsageErrors(t *testing.T) {
 		t.Errorf("unknown theme: want exit 1, got %d", code)
 	}
 }
+
+func TestSlidevDeckBuildsAndConverts(t *testing.T) {
+	dir := t.TempDir()
+	src, err := os.ReadFile(filepath.Join("..", "deck", "testdata", "slidev.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	deckPath := filepath.Join(dir, "slides.md")
+	if err := os.WriteFile(deckPath, src, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "public"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "public", "photo.svg"), []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, stderr := run("build", deckPath)
+	if code != 0 || !strings.Contains(out, "5 slides, theme agora") || !strings.Contains(stderr, `Slidev theme "seriph"`) {
+		t.Fatalf("build: %d %s %s", code, out, stderr)
+	}
+	html, _ := os.ReadFile(filepath.Join(dir, "dist", "index.html"))
+	if !strings.Contains(string(html), "data:image/svg&#43;xml;base64,") || strings.Contains(string(html), "Hidden") {
+		t.Error("the image is not inlined, or the hidden slide is shown")
+	}
+	if code, out, _ := run("lint", deckPath); code != 0 || !strings.Contains(out, "[slidev]") {
+		t.Errorf("lint: %d %s", code, out)
+	}
+	conv := filepath.Join(dir, "peitho.md")
+	if code, out, stderr := run("convert", deckPath, "-o", conv); code != 0 || !strings.Contains(out, "(Slidev, 5 slides)") || !strings.Contains(stderr, "<Tweet>") {
+		t.Fatalf("convert: %d %s %s", code, out, stderr)
+	}
+	b, _ := os.ReadFile(conv)
+	if !strings.Contains(string(b), "<!-- layout: big-number -->") || !strings.Contains(string(b), "<!-- notes:") || strings.Contains(string(b), "seriph") {
+		t.Errorf("converted:\n%s", b)
+	}
+	if code, _, stderr := run("build", conv, "--strict"); code != 0 {
+		t.Errorf("the converted deck does not build: %s", stderr)
+	}
+}

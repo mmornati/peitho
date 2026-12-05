@@ -38,20 +38,23 @@ function collectErrors(page: import('@playwright/test').Page) {
   return errors;
 }
 
-test('landing page: the loop plays its six steps, with the real webhook events', async ({ page }) => {
+test('landing page: the loop plays its seven steps, with the real webhook events', async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto(base + '/');
   await expect(page.locator('h1')).toContainText('Your agent fixes them.');
   const tabs = page.locator('[data-loop] [role="tab"]');
-  await expect(tabs).toHaveCount(6);
+  await expect(tabs).toHaveCount(7);
   await tabs.nth(3).click();
   await expect(page.locator('#p-ask')).toBeVisible();
   await expect(page.locator('#p-write')).toBeHidden();
   await page.keyboard.press('ArrowDown');
   await expect(page.locator('#p-live')).toBeVisible();
-  await tabs.nth(5).click();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('#p-compare img')).toBeVisible();
+  await tabs.nth(6).click();
   await expect(page.locator('[data-hooks] .msg')).toHaveCount(5);
   await expect(page.locator('[data-hooks]')).toContainText('published version 2');
+  await expect(page.locator('[data-hooks]')).toContainText('3 slides changed: cover, chiffre, fin');
   await page.locator('[data-themes] [data-theme="nyx"]').click();
   await expect(page.locator('[data-shot="cover"]')).toHaveAttribute('src', /theme-nyx-cover/);
   expect(errors).toEqual([]);
@@ -90,12 +93,12 @@ test('video: plays from the poster, captions follow, seeking and shortcuts work'
 });
 
 test('video: ?t= starts at that time, and the embed mode hides the page chrome', async ({ page }) => {
-  await page.goto(base + '/video/?embed=1&t=82');
+  await page.goto(base + '/video/?embed=1&t=94');
   await page.waitForFunction(() => (window as any).peithoVideo);
   await expect(page.locator('body > header')).toHaveCount(0);
-  await expect(page.locator('[data-poster] small')).toContainText('1:22');
+  await expect(page.locator('[data-poster] small')).toContainText('1:34');
   await expect(page.locator('[data-scene="notify"]')).toHaveClass(/on/);
   await page.locator('[data-poster]').click();
   await page.waitForTimeout(1000);
-  await expect(page.locator('[data-time]')).toContainText(/^1:2[2-4] /);
+  await expect(page.locator('[data-time]')).toContainText(/^1:3[4-6] /);
 });

@@ -156,6 +156,16 @@ func TestFullFixLoop(t *testing.T) {
 		t.Fatalf("get_slide: %+v", ctxOut)
 	}
 
+	var df diffOutput
+	e.call("get_diff", map[string]any{"deck": 1}, &df)
+	if df.Diff == nil || df.Diff.From.Number != 1 || df.Diff.To.Number != 2 || df.Diff.SummaryText != "1 slide changed: intro" ||
+		len(df.Diff.Comments) != 1 || len(df.Diff.Edits) != 1 || !strings.Contains(df.Unified, "+New text") || df.URL != "http://peitho.test/d/1/diff?from=1&to=2" {
+		t.Fatalf("get_diff: %+v %+v", df, df.Diff)
+	}
+	if res := e.call("get_diff", map[string]any{"deck": 1, "from": 9}, nil); !res.IsError || !strings.Contains(errorText(res), "no version 9") {
+		t.Fatalf("get_diff with a bad version: %+v", res)
+	}
+
 	var lc commentsOutput
 	e.call("list_comments", map[string]any{"deck": 1, "status": "all"}, &lc)
 	if len(lc.Comments) != 2 {

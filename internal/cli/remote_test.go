@@ -145,3 +145,54 @@ func TestRedactDSN(t *testing.T) {
 		}
 	}
 }
+
+func TestDiff(t *testing.T) {
+	ts, _ := testServer(t)
+	t.Setenv("PEITHO_SERVER", "")
+	dir := t.TempDir()
+	deckPath := filepath.Join(dir, "slides.md")
+	v1 := "---\ntitle: Q3\n---\n<!-- id: intro -->\n# Hello\n\nOld text\n---\n<!-- id: next -->\n## Next\n"
+	if err := os.WriteFile(deckPath, []byte(v1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, stderr := run("publish", deckPath, "--server", ts.URL, "-m", "first"); code != 0 {
+		t.Fatal(stderr)
+	}
+	if code, _, stderr := run("diff", "1", "--server", ts.URL); code == 0 || !strings.Contains(stderr, "single version") {
+		t.Fatalf("diff of one version: %d %s", code, stderr)
+	}
+	if err := os.WriteFile(deckPath, []byte(strings.Replace(v1, "Old text", "New text", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, stderr := run("publish", deckPath, "--server", ts.URL, "-m", "reword", "--author", "Claude"); code != 0 {
+		t.Fatal(stderr)
+	}
+
+	code, out, stderr := run("diff", "1", "--server", ts.URL)
+	if code != 0 {
+		t.Fatal(stderr)
+	}
+	for _, want := range []string{
+		"deck 1 · v1 → v2 · 1 slide changed: intro",
+		`v2: "reword" by Claude`,
+		"~  1 intro  1 changed",
+		ts.URL + "/d/1/diff?from=1&to=2",
+		"--- slides.md (v1)\n+++ slides.md (v2)\n@@ -4,7 +4,7 @@ slide intro\n",
+		"-Old text\n+New text\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("diff output misses %q:\n%s", want, out)
+		}
+	}
+	if _, out, _ := run("diff", "1", "--server", ts.URL, "--stat"); strings.Contains(out, "@@") {
+		t.Errorf("--stat prints the Markdown diff:\n%s", out)
+	}
+	_, out, _ = run("diff", "1", "--server", ts.URL, "--json", "--from", "1", "--to", "2")
+	var d review.Diff
+	if err := json.Unmarshal([]byte(out), &d); err != nil || d.Summary.ElementsChanged != 1 {
+		t.Errorf("--json: %v %s", err, out)
+	}
+	if code, _, _ := run("diff", "--server", ts.URL, "x"); code != exitUsage {
+		t.Errorf("bad id: exit %d", code)
+	}
+}

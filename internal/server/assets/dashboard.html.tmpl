@@ -18,6 +18,7 @@ th, td { text-align: left; padding: 12px 16px; border-bottom: 1px solid #eef0f3;
 th { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: #6b7280; background: #fafbfc; }
 td.num { font-variant-numeric: tabular-nums; }
 a { color: #2457d6; text-decoration: none; font-weight: 600; }
+a.changes { font-weight: 500; font-size: 12px; margin-left: 4px; }
 .badge { display: inline-block; min-width: 22px; text-align: center; padding: 1px 7px; border-radius: 10px; font-size: 12px; font-weight: 600; }
 .badge.open { background: #fff4e5; color: #b45309; }
 .badge.zero { background: #eef0f3; color: #6b7280; }
@@ -41,7 +42,7 @@ pre { background: #111827; color: #e5e7eb; padding: 14px 16px; border-radius: 8p
 <td><a href="/d/{{.ID}}">{{.Title}}</a></td>
 {{- if $.Auth}}<td class="role">{{.Role}}</td>{{end}}
 <td>{{.Theme}}</td>
-<td class="num">v{{.Latest}}</td>
+<td class="num">v{{.Latest}}{{if gt .Latest 1}} <a class="changes" href="/d/{{.ID}}/diff">changes</a>{{end}}</td>
 <td>{{date .UpdatedAt}}</td>
 <td><span class="badge {{if .Open}}open{{else}}zero{{end}}">{{.Open}}</span></td>
 <td><span class="badge {{if .Pending}}open{{else}}zero{{end}}">{{.Pending}}</span></td>

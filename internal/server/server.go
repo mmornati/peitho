@@ -30,6 +30,15 @@ var reviewJS string
 //go:embed assets/review.css
 var reviewCSS string
 
+//go:embed assets/diff.html
+var diffPage string
+
+//go:embed assets/diff.js
+var diffJS string
+
+//go:embed assets/diff.css
+var diffCSS string
+
 //go:embed assets/dashboard.html.tmpl
 var dashboardSrc string
 
@@ -73,12 +82,15 @@ func (s *Server) routes(mcp http.Handler) {
 	m.HandleFunc("GET /d/{id}", s.viewDeck)
 	m.HandleFunc("GET /d/{id}/v/{version}", s.viewDeck)
 	m.HandleFunc("GET /d/{id}/raw", s.rawDeck)
+	m.HandleFunc("GET /d/{id}/diff", s.diffView)
+	m.HandleFunc("GET /d/{id}/diff/frame", s.diffFrame)
 
 	m.HandleFunc("GET /api/decks", s.listDecks)
 	m.HandleFunc("POST /api/decks", s.publish)
 	m.HandleFunc("GET /api/decks/{id}", s.getDeck)
 	m.HandleFunc("POST /api/decks/{id}/versions", s.publish)
 	m.HandleFunc("GET /api/decks/{id}/source", s.getSource)
+	m.HandleFunc("GET /api/decks/{id}/diff", s.getDiff)
 	m.HandleFunc("GET /api/decks/{id}/comments", s.listComments)
 	m.HandleFunc("POST /api/decks/{id}/comments", s.addComment)
 	m.HandleFunc("POST /api/decks/{id}/comments/{cid}/replies", s.addReply)

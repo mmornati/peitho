@@ -31,9 +31,10 @@ Peitho is built in small, usable steps. Each version is useful on its own.
 - [x] PostgreSQL storage option (several instances behind a load balancer)
 - [x] Notifications: webhooks (Slack, Google Chat, signed JSON) for comments, replies (agents included), resolutions and versions
 - [ ] Email notifications
+- [x] Diff between versions: slides side by side with the changes outlined, word diff, Markdown diff, linked feedback (`/d/<id>/diff`, `peitho diff`, MCP `get_diff`, link in version notifications)
 
 ## Later
 
 - [ ] SAML
-- [ ] Visual diff between versions
+- [ ] Pixel diff of rendered slides (screenshots), for CSS and theme changes
 - [ ] Slidev-compatible input

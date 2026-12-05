@@ -116,7 +116,8 @@
           ({
             comment: ['💬 ', ...who(e), ` commented on slide ${e.slide} of `, deck(e)],
             reply: ['↩️ ', ...who(e), ` replied to comment #${e.commentId} on slide ${e.slide} of `, deck(e)],
-            version: ['🆕 ', ...who(e), ` published version ${e.version} of `, deck(e)],
+            version: ['🆕 ', ...who(e), ` published version ${e.version} of `, deck(e),
+              ...(e.changes ? [h('br'), `${e.changes} · `, h('a', { href: `${url}/diff?from=${e.version - 1}&to=${e.version}`, rel: 'nofollow', textContent: 'see the changes' })] : [])],
           })[e.kind] ?? [];
         let minute = 2;
         hooks.replaceChildren(

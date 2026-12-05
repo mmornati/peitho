@@ -31,7 +31,8 @@ func TestEventsAreNotified(t *testing.T) {
 	if _, err := s.Reply(id, c.ID, store.Reply{Author: "Claude for Ann", Body: "Fixed", Agent: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Publish(PublishRequest{DeckID: id, Files: files, Author: "Claude for Ann", Agent: true}); err != nil {
+	files2 := map[string][]byte{"slides.md": []byte("---\ntitle: Q3\n---\n\n# Hello\n\nWorld\n")}
+	if _, err := s.Publish(PublishRequest{DeckID: id, Files: files2, Author: "Claude for Ann", Agent: true}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.SetCommentStatus(id, c.ID, store.StatusResolved, "Claude for Ann", true); err != nil {
@@ -44,7 +45,7 @@ func TestEventsAreNotified(t *testing.T) {
 		{Kind: notify.KindVersion, Version: 1, Author: "Ann", Body: "first"},
 		{Kind: notify.KindComment, CommentID: c.ID, Version: 1, Slide: "s1", Author: "Bob", Body: "Typo"},
 		{Kind: notify.KindReply, CommentID: c.ID, Slide: "s1", Author: "Claude for Ann", Agent: true, Body: "Fixed"},
-		{Kind: notify.KindVersion, Version: 2, Author: "Claude for Ann", Agent: true},
+		{Kind: notify.KindVersion, Version: 2, Author: "Claude for Ann", Agent: true, Changes: "1 slide changed: hello"},
 		{Kind: notify.KindStatus, CommentID: c.ID, Slide: "s1", Author: "Claude for Ann", Agent: true, Status: store.StatusResolved, Version: 2},
 	}
 	if len(got) != len(want) {

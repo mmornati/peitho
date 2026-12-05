@@ -17,7 +17,7 @@ peitho publish my-talk/slides.md     # prints the review URL
 claude mcp add --transport http peitho http://127.0.0.1:8790/mcp
 ```
 
-Then ask your agent: **"fix deck 1"**.
+Then ask your agent: **"fix deck 1"**, and see what it changed with `peitho diff 1`.
 
 ## Guides
 
@@ -25,7 +25,7 @@ Then ask your agent: **"fix deck 1"**.
 |---|---|
 | [Deck format](format.md) | Frontmatter, slides, layouts, ids, notes, images, code |
 | [Themes](themes.md) | Built-in themes, brand overrides, writing your own |
-| [Review and MCP](review.md) | The review server, the widget, the MCP tools, notifications |
+| [Review and MCP](review.md) | The review server, the widget, [changes between versions](review.md#see-what-changed-between-versions), the MCP tools, notifications |
 | [Sign-in and roles](auth.md) | SSO with OpenID Connect, sharing, CLI and MCP sign-in |
 | [Deployment](deploy.md) | Docker, Compose with HTTPS, PostgreSQL, backups |
 

@@ -18,6 +18,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/mmornati/peitho/internal/access"
+	"github.com/mmornati/peitho/internal/diff"
 	"github.com/mmornati/peitho/internal/publish"
 	"github.com/mmornati/peitho/internal/review"
 	"github.com/mmornati/peitho/internal/store"
@@ -34,7 +35,8 @@ Typical task: "fix deck 12".
    Apply text edits exactly unless they are clearly wrong. Never change existing slide ids.
 3. Publish with publish_deck (or "peitho publish" from the deck folder).
 4. For each comment you addressed, call resolve_comment with a short reply saying what you changed; for each edit, call set_edit_status (applied or rejected, with a note).
-   Ask the reviewer with reply_comment when a comment is unclear instead of guessing.`
+   Ask the reviewer with reply_comment when a comment is unclear instead of guessing.
+5. Call get_diff to check that the new version changes only what you meant to, and to sum it up for the user.`
 
 // Server wraps the MCP server.
 type Server struct {
@@ -93,6 +95,20 @@ type slideInfo struct {
 	Index  int    `json:"index"`
 	Layout string `json:"layout"`
 	Line   int    `json:"line"`
+}
+
+type diffInput struct {
+	Deck int `json:"deck" jsonschema:"deck id"`
+	From int `json:"from,omitempty" jsonschema:"old version, 0 or omitted for the one before 'to'"`
+	To   int `json:"to,omitempty" jsonschema:"new version, 0 or omitted for the latest"`
+}
+
+type diffOutput struct {
+	Diff *review.Diff `json:"diff"`
+	// Unified is the git-style diff of the Markdown entry.
+	Unified string `json:"unified"`
+	// URL opens the changes side by side in the browser.
+	URL string `json:"url"`
 }
 
 type getDeckInput struct {
@@ -251,6 +267,23 @@ func (s *Server) register() {
 			}
 			out, err := s.feedback(in.Deck)
 			return nil, out, err
+		})
+
+	mcp.AddTool(s.mcp, &mcp.Tool{Name: "get_diff", Description: "What changed between two versions of a deck (default: the latest one and the one before): slides and elements added, removed or changed with a word diff, the Markdown diff, and the comments and edits those versions resolved.", Annotations: ro},
+		func(_ context.Context, req *mcp.CallToolRequest, in diffInput) (*mcp.CallToolResult, diffOutput, error) {
+			if _, err := s.check(req, in.Deck, access.Viewer); err != nil {
+				return nil, diffOutput{}, err
+			}
+			d, err := s.svc.Diff(in.Deck, in.From, in.To)
+			if err != nil {
+				return nil, diffOutput{}, err
+			}
+			name := d.Source.File
+			return nil, diffOutput{
+				Diff:    d,
+				Unified: diff.Unified(fmt.Sprintf("%s (v%d)", name, d.From.Number), fmt.Sprintf("%s (v%d)", name, d.To.Number), d.Source.Hunks),
+				URL:     fmt.Sprintf("%s/diff?from=%d&to=%d", s.deckURL(d.DeckID), d.From.Number, d.To.Number),
+			}, nil
 		})
 
 	mcp.AddTool(s.mcp, &mcp.Tool{Name: "get_deck", Description: "Get a deck's metadata, its full Markdown source, the list of source files and its slides.", Annotations: ro},

@@ -60,6 +60,9 @@
   if (cfg.version !== cfg.latest) {
     bar.appendChild(el("a", { class: "prv-latest", href: cfg.base }, ["Open latest (v" + cfg.latest + ")"]));
   }
+  if (cfg.version > 1) {
+    bar.appendChild(el("a", { class: "prv-changes", "data-prv": "changes", href: cfg.base + "/diff?from=" + (cfg.version - 1) + "&to=" + cfg.version, title: "What changed since v" + (cfg.version - 1) }, ["Changes"]));
+  }
   document.body.appendChild(bar);
 
   // ---- panel

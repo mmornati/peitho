@@ -30,7 +30,7 @@ Usage:
   peitho convert <deck.md> [-o FILE]        Rewrite a deck (e.g. a Slidev one) in Peitho's format
   peitho themes [list]                      List the built-in themes
   peitho themes preview <deck.md> [-o DIR]  Build the deck in every built-in theme
-  peitho serve [--addr HOST:PORT] [--data DIR] [--url URL] [--oidc-issuer URL ...]
+  peitho serve [--addr HOST:PORT] [--data DIR] [--url URL] [--oidc-issuer URL | --saml-metadata URL ...]
                                             Run the review server (decks, comments, MCP, SSO)
   peitho login [--server URL]               Sign in to a review server from the CLI
   peitho logout [--server URL]              Forget the CLI token of a server

@@ -13,7 +13,7 @@ docker run -d --name peitho -p 8790:8790 -v peitho-data:/data \
   ghcr.io/mmornati/peitho:latest
 ```
 
-The image is distroless and runs as a non-root user. Data (decks, versions, comments, tokens) lives in the `/data` volume. Settings are environment variables (see [auth.md](auth.md) for the sign-in ones):
+The image is distroless and runs as a non-root user. Data (decks, versions, comments, tokens) lives in the `/data` volume. Settings are environment variables (see [auth.md](auth.md) for the sign-in ones; for SAML, set `PEITHO_SAML_METADATA` instead of the `PEITHO_OIDC_*` variables):
 
 | Variable | Default | Meaning |
 |---|---|---|

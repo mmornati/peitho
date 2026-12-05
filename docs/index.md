@@ -26,7 +26,7 @@ Then ask your agent: **"fix deck 1"**, and see what it changed with `peitho diff
 | [Deck format](format.md) | Frontmatter, slides, layouts, ids, notes, images, code |
 | [Themes](themes.md) | Built-in themes, brand overrides, writing your own |
 | [Review and MCP](review.md) | The review server, the widget, [changes between versions](review.md#see-what-changed-between-versions), the MCP tools, notifications |
-| [Sign-in and roles](auth.md) | SSO with OpenID Connect, sharing, CLI and MCP sign-in |
+| [Sign-in and roles](auth.md) | SSO with OpenID Connect or SAML 2.0, sharing, CLI and MCP sign-in |
 | [Deployment](deploy.md) | Docker, Compose with HTTPS, PostgreSQL, backups |
 
 For coding agents writing decks, the repository ships a skill: [`skills/peitho/SKILL.md`](https://github.com/mmornati/peitho/blob/main/skills/peitho/SKILL.md).

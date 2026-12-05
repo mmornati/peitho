@@ -207,3 +207,21 @@ func TestCrossOriginWritesAreRejected(t *testing.T) {
 		t.Fatalf("cross-origin write: %d", resp.StatusCode)
 	}
 }
+
+func TestSAMLAnswerMayComeFromTheIdentityProvider(t *testing.T) {
+	// The identity provider posts to the ACS from its own site: that one
+	// route is left to its own checks (signature, pending request).
+	ts := newServer(t)
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/auth/saml/acs", strings.NewReader("SAMLResponse=x"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	req.Header.Set("Origin", "https://idp.example")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden {
+		t.Fatal("the SAML answer was blocked as a cross-origin request")
+	}
+}

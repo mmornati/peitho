@@ -1,6 +1,6 @@
 # Sign-in, sharing and access
 
-Without options, `peitho serve` runs for one person on `127.0.0.1` and asks nobody to sign in. To share decks with other people, turn on sign-in with any OpenID Connect provider: Google Workspace, Microsoft Entra ID, Okta, Keycloak, Authentik...
+Without options, `peitho serve` runs for one person on `127.0.0.1` and asks nobody to sign in. To share decks with other people, turn on sign-in with any OpenID Connect provider (Google Workspace, Microsoft Entra ID, Okta, Keycloak, Authentik...) or any SAML 2.0 identity provider (ADFS, Entra ID, Okta, Shibboleth, PingFederate...).
 
 Once sign-in is on:
 
@@ -9,6 +9,8 @@ Once sign-in is on:
 - MCP clients (Claude Code, VS Code, any client that supports MCP authorization) sign in with the same SSO through OAuth 2.1. Peitho is the authorization server of its `/mcp` endpoint: no token to copy around.
 
 ## 1. Create an OAuth client at your provider
+
+Using SAML instead? Skip to [SAML 2.0](#saml-20).
 
 The redirect URI is `<public URL>/auth/callback`, for example `https://slides.example.com/auth/callback`.
 
@@ -39,6 +41,43 @@ peitho serve --addr 0.0.0.0:8790 --url https://slides.example.com --data /srv/pe
 | | `PEITHO_SESSION_KEY` | key that signs session cookies (32 bytes or more); by default a random key kept in `<data>/auth/session.key` (or in the database) |
 
 Without `--allowed-domains` or `--allowed-emails`, any account of the provider can sign in: fine for an internal Keycloak, not for Google. Peitho refuses to listen on a non-loopback address without sign-in unless you pass `--insecure-no-auth`. Put it behind HTTPS (a reverse proxy or a load balancer): session cookies are marked `Secure` when the public URL is `https`.
+
+### SAML 2.0
+
+Use SAML when your identity provider does not speak OpenID Connect, or when your company asks for it. Everything else stays the same: roles, `peitho login`, OAuth for MCP clients and the allowed domains all work with a SAML sign-in.
+
+1. Start the server with the metadata of your identity provider, as a URL or a file:
+
+    ```sh
+    peitho serve --addr 0.0.0.0:8790 --url https://slides.example.com --data /srv/peitho \
+      --saml-metadata https://login.example.com/saml/metadata \
+      --allowed-domains example.com --admins marco@example.com
+    ```
+
+2. Register Peitho at your identity provider with its metadata, served at `<public URL>/auth/saml/metadata`. If the provider wants the values one by one:
+
+    | Setting | Value |
+    |---|---|
+    | Entity ID (audience) | `https://slides.example.com/auth/saml/metadata` |
+    | Assertion Consumer Service (reply URL), HTTP-POST | `https://slides.example.com/auth/saml/acs` |
+    | NameID | email address, or any format if the email is sent as an attribute |
+    | Attributes | the email (`email`, `mail`, or the Microsoft `emailaddress` claim) and, if you like, a display name |
+
+    **Microsoft Entra ID**: *Enterprise applications → New application → Create your own application*, then *Single sign-on → SAML*. Upload Peitho's metadata file, and give `--saml-metadata` the *App Federation Metadata Url* that Entra shows. The default claims already carry the email and the name.
+
+    **Okta**: create a *SAML 2.0* app integration with the single sign-on URL and audience above, and use the *Metadata URL* of the *Sign On* tab.
+
+    **ADFS**: add a relying party trust from Peitho's metadata URL and a claim rule that sends *E-Mail-Addresses*. The metadata is at `https://<adfs>/FederationMetadata/2007-06/FederationMetadata.xml`.
+
+| Flag | Environment | Meaning |
+|---|---|---|
+| `--saml-metadata` | `PEITHO_SAML_METADATA` | metadata of the identity provider (`https://` URL or file); turns SAML sign-in on, instead of OIDC |
+| `--saml-entity-id` | `PEITHO_SAML_ENTITY_ID` | entity ID of Peitho, if the provider needs another one (default: the metadata URL above) |
+| `--saml-cert`, `--saml-key` | `PEITHO_SAML_CERT`, `PEITHO_SAML_KEY` | PEM files of Peitho's key pair; by default a self-signed RSA key pair is created once and kept in `<data>/auth/saml-sp.pem` (or in the database) |
+
+How it works: Peitho sends an `AuthnRequest` with the HTTP-Redirect binding and reads the answer posted to `/auth/saml/acs`. It checks the signature against the provider's metadata, the audience, the validity window and that the answer is for the request this browser started (the request ID is kept in a signed cookie, so a stolen answer cannot be replayed elsewhere). Encrypted assertions are supported. Sign-ins started from the identity provider's portal are not accepted: open Peitho, it sends you to sign in. When the metadata comes from a URL, Peitho reads it again every day, so certificate rollovers at the provider need no restart.
+
+The answer comes back as a cross-site POST, so Peitho must be served over HTTPS (the pending request cookie is `SameSite=None; Secure`). Over plain `http`, only an identity provider on the same host works, which is enough for local tests.
 
 ## 3. Roles and sharing
 
@@ -74,4 +113,4 @@ Under the hood, `/mcp` answers `401` with a link to its [protected resource meta
 
 ## Storage
 
-`<data>/auth/session.key` signs the cookies and `<data>/auth/tokens.json` keeps the registered OAuth clients and the SHA-256 of every token (never the tokens themselves). Delete a line of `tokens.json`, or the whole file, to revoke tokens. With PostgreSQL storage both live in the `peitho_blobs` table (keys `auth/session.key` and `auth/tokens.json`), so every instance shares them; delete the `auth/tokens.json` row to revoke every token.
+`<data>/auth/session.key` signs the cookies, `<data>/auth/saml-sp.pem` holds the SAML key pair when SAML is on, and `<data>/auth/tokens.json` keeps the registered OAuth clients and the SHA-256 of every token (never the tokens themselves). Delete a line of `tokens.json`, or the whole file, to revoke tokens. With PostgreSQL storage both live in the `peitho_blobs` table (keys `auth/session.key`, `auth/saml-sp.pem` and `auth/tokens.json`), so every instance shares them; delete the `auth/tokens.json` row to revoke every token.

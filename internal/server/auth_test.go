@@ -40,7 +40,7 @@ func newAuthServer(t *testing.T) *authEnv {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
 	t.Cleanup(ts.Close)
 	p.RedirectURIs = []string{ts.URL + "/auth/callback"}
-	a, err := auth.New(context.Background(), auth.Config{BaseURL: ts.URL, Issuer: idp.URL, ClientID: "peitho-test", DataDir: t.TempDir(),
+	a, err := auth.New(context.Background(), auth.Config{BaseURL: ts.URL, Issuer: idp.URL, ClientID: "peitho-test", Blobs: st,
 		AllowedDomains: []string{"example.com"}, Admins: []string{"root@example.com"}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err != nil {
 		t.Fatal(err)

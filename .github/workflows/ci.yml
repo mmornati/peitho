@@ -55,6 +55,27 @@ jobs:
           name: coverage
           path: coverage.out
 
+  postgres:
+    name: Store tests on PostgreSQL
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: peitho
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s --health-timeout 5s --health-retries 15
+    env:
+      PEITHO_TEST_POSTGRES: postgres://postgres:peitho@127.0.0.1:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go test -race -count=1 ./internal/store/... ./internal/auth/...
+
   fuzz:
     name: Fuzz the deck parser
     runs-on: ubuntu-latest

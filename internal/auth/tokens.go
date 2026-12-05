@@ -5,11 +5,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
-	"sync"
 	"time"
+
+	"github.com/mmornati/peitho/internal/store"
 )
 
 // Token kinds. Raw tokens start with a prefix that tells their kind.
@@ -47,11 +46,21 @@ type tokenFile struct {
 	Clients []Client `json:"clients"`
 }
 
-// tokenStore keeps tokens and OAuth clients in dir/tokens.json.
+// BlobStore keeps small documents shared by every server instance: the
+// deck store implements it on files or on PostgreSQL.
+type BlobStore interface {
+	Blob(key string) ([]byte, error)
+	UpdateBlob(key string, fn func(old []byte) ([]byte, error)) error
+}
+
+const tokensKey = "auth/tokens.json" //nolint:gosec // G101: a storage key, not a credential
+
+// tokenStore keeps tokens and OAuth clients in the auth/tokens.json blob.
+// Every change is a read-modify-write inside one store transaction, so
+// several server instances can share it.
 type tokenStore struct {
-	path string
-	mu   sync.Mutex
-	now  func() time.Time
+	blobs BlobStore
+	now   func() time.Time
 }
 
 func hashToken(raw string) string {
@@ -59,36 +68,46 @@ func hashToken(raw string) string {
 	return hex.EncodeToString(h[:])
 }
 
-func (s *tokenStore) load() (*tokenFile, error) {
+func decodeTokens(b []byte) (*tokenFile, error) {
 	var f tokenFile
-	b, err := os.ReadFile(s.path)
-	if errors.Is(err, os.ErrNotExist) {
+	if len(b) == 0 {
 		return &f, nil
-	}
-	if err != nil {
-		return nil, err
 	}
 	return &f, json.Unmarshal(b, &f)
 }
 
-func (s *tokenStore) save(f *tokenFile) error {
-	now := s.now()
-	kept := f.Tokens[:0]
-	for _, t := range f.Tokens {
-		if t.ExpiresAt.After(now) {
-			kept = append(kept, t)
-		}
+// view reads the token file.
+func (s *tokenStore) view() (*tokenFile, error) {
+	b, err := s.blobs.Blob(tokensKey)
+	if errors.Is(err, store.ErrNotFound) {
+		return &tokenFile{}, nil
 	}
-	f.Tokens = kept
-	b, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
-		return err
+		return nil, err
 	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return decodeTokens(b)
+}
+
+// update changes the token file atomically and drops expired tokens.
+func (s *tokenStore) update(fn func(f *tokenFile) error) error {
+	return s.blobs.UpdateBlob(tokensKey, func(old []byte) ([]byte, error) {
+		f, err := decodeTokens(old)
+		if err != nil {
+			return nil, err
+		}
+		if err := fn(f); err != nil {
+			return nil, err
+		}
+		now := s.now()
+		kept := f.Tokens[:0]
+		for _, t := range f.Tokens {
+			if t.ExpiresAt.After(now) {
+				kept = append(kept, t)
+			}
+		}
+		f.Tokens = kept
+		return json.Marshal(f)
+	})
 }
 
 // issue creates a token and returns its raw value.
@@ -97,14 +116,14 @@ func (s *tokenStore) issue(t Token, ttl time.Duration) (string, error) {
 	t.Hash = hashToken(raw)
 	t.CreatedAt = s.now()
 	t.ExpiresAt = t.CreatedAt.Add(ttl)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	f, err := s.load()
+	err := s.update(func(f *tokenFile) error {
+		f.Tokens = append(f.Tokens, t)
+		return nil
+	})
 	if err != nil {
 		return "", err
 	}
-	f.Tokens = append(f.Tokens, t)
-	return raw, s.save(f)
+	return raw, nil
 }
 
 // lookup returns a valid token of one of the given kinds.
@@ -119,9 +138,7 @@ func (s *tokenStore) lookup(raw string, kinds ...string) (*Token, error) {
 		return nil, errors.New("unknown token")
 	}
 	h := hashToken(raw)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	f, err := s.load()
+	f, err := s.view()
 	if err != nil {
 		return nil, err
 	}
@@ -139,41 +156,31 @@ func (s *tokenStore) lookup(raw string, kinds ...string) (*Token, error) {
 
 // revoke deletes the token with this hash, or every token of a family.
 func (s *tokenStore) revoke(match func(Token) bool) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	f, err := s.load()
-	if err != nil {
-		return err
-	}
-	kept := f.Tokens[:0]
-	for _, t := range f.Tokens {
-		if !match(t) {
-			kept = append(kept, t)
+	return s.update(func(f *tokenFile) error {
+		kept := f.Tokens[:0]
+		for _, t := range f.Tokens {
+			if !match(t) {
+				kept = append(kept, t)
+			}
 		}
-	}
-	f.Tokens = kept
-	return s.save(f)
+		f.Tokens = kept
+		return nil
+	})
 }
 
 func (s *tokenStore) addClient(c Client) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	f, err := s.load()
-	if err != nil {
-		return err
-	}
-	const maxClients = 1000
-	if len(f.Clients) >= maxClients {
-		f.Clients = f.Clients[1:]
-	}
-	f.Clients = append(f.Clients, c)
-	return s.save(f)
+	return s.update(func(f *tokenFile) error {
+		const maxClients = 1000
+		if len(f.Clients) >= maxClients {
+			f.Clients = f.Clients[1:]
+		}
+		f.Clients = append(f.Clients, c)
+		return nil
+	})
 }
 
 func (s *tokenStore) client(id string) (*Client, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	f, err := s.load()
+	f, err := s.view()
 	if err != nil {
 		return nil, err
 	}
@@ -185,9 +192,6 @@ func (s *tokenStore) client(id string) (*Client, error) {
 	return nil, errors.New("unknown client")
 }
 
-func newTokenStore(dir string) (*tokenStore, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
-	return &tokenStore{path: filepath.Join(dir, "tokens.json"), now: func() time.Time { return time.Now().UTC() }}, nil
+func newTokenStore(blobs BlobStore) *tokenStore {
+	return &tokenStore{blobs: blobs, now: func() time.Time { return time.Now().UTC() }}
 }

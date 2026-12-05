@@ -74,4 +74,4 @@ Then ask: **"fix deck 1"** (or use the `fix_deck` prompt, `/mcp__peitho__fix_dec
 
 ## Storage
 
-Everything lives in the data folder as plain files: `decks/<id>/deck.json`, `decks/<id>/v<n>/index.html` and `source.zip`, and `decks/<id>/review.json` for comments and edits. Back it up by copying the folder.
+Everything lives in the data folder as plain files: `decks/<id>/deck.json`, `decks/<id>/v<n>/index.html` and `source.zip`, and `decks/<id>/review.json` for comments and edits. Back it up by copying the folder. With `--database` (see [deploy.md](deploy.md#postgresql)) the same documents live in PostgreSQL tables instead.

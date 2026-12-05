@@ -80,7 +80,7 @@ Reviewers open the deck, press **C**, click any element and comment on it or fix
 
 To try the whole loop, publish the French demo deck in [`examples/demo`](examples/demo/slides.md): `cd examples/demo && peitho publish`.
 
-To share decks with your team, turn on SSO (Google Workspace, Entra ID, Okta, Keycloak...): people sign in, each deck has an owner, editors, commenters and viewers, `peitho login` connects the CLI, and MCP clients sign in with the same SSO through OAuth. See [docs/auth.md](docs/auth.md). To deploy it, use the Docker image or the Compose example with HTTPS: [docs/deploy.md](docs/deploy.md).
+To share decks with your team, turn on SSO (Google Workspace, Entra ID, Okta, Keycloak...): people sign in, each deck has an owner, editors, commenters and viewers, `peitho login` connects the CLI, and MCP clients sign in with the same SSO through OAuth. See [docs/auth.md](docs/auth.md). To deploy it, use the Docker image or the Compose example with HTTPS, with files or PostgreSQL storage: [docs/deploy.md](docs/deploy.md).
 
 ## Working with coding agents
 

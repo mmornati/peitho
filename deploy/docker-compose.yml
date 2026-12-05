@@ -10,6 +10,25 @@ services:
       - peitho-data:/data
     expose:
       - "8790"
+    # With the db service below, also set PEITHO_DATABASE_URL in peitho.env.
+    # depends_on:
+    #   db:
+    #     condition: service_healthy
+
+  # Optional PostgreSQL storage (several Peitho instances can share it).
+  # db:
+  #   image: postgres:18
+  #   restart: unless-stopped
+  #   environment:
+  #     POSTGRES_USER: peitho
+  #     POSTGRES_PASSWORD: change-me
+  #     POSTGRES_DB: peitho
+  #   volumes:
+  #     - db-data:/var/lib/postgresql
+  #   healthcheck:
+  #     test: ["CMD", "pg_isready", "-U", "peitho"]
+  #     interval: 5s
+  #     retries: 10
 
   caddy:
     image: caddy:2
@@ -24,3 +43,4 @@ services:
 volumes:
   peitho-data:
   caddy-data:
+  # db-data:

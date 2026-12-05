@@ -15,6 +15,7 @@ import (
 
 	"github.com/mmornati/peitho/internal/access"
 	"github.com/mmornati/peitho/internal/auth/fakeidp"
+	"github.com/mmornati/peitho/internal/store"
 )
 
 type env struct {
@@ -39,7 +40,7 @@ func newEnv(t *testing.T, cfg Config) *env {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { a.Middleware(mux).ServeHTTP(w, r) }))
 	t.Cleanup(srv.Close)
 	p.RedirectURIs = []string{srv.URL + "/auth/callback"}
-	cfg.BaseURL, cfg.Issuer, cfg.ClientID, cfg.DataDir = srv.URL, idp.URL, "peitho-test", t.TempDir()
+	cfg.BaseURL, cfg.Issuer, cfg.ClientID, cfg.Blobs = srv.URL, idp.URL, "peitho-test", newBlobs(t)
 	a, err = New(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -270,4 +271,13 @@ func TestRedirectRules(t *testing.T) {
 	if !redirectMatches("http://127.0.0.1:1000/cb", "http://127.0.0.1:2000/cb") || redirectMatches("https://a.test/cb", "https://a.test/cb2") {
 		t.Error("redirectMatches")
 	}
+}
+
+func newBlobs(t *testing.T) BlobStore {
+	t.Helper()
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st
 }

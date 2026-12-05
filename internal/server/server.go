@@ -338,7 +338,7 @@ func (s *Server) addComment(w http.ResponseWriter, r *http.Request) {
 	if !readJSONBody(w, r, &c) {
 		return
 	}
-	out, err := s.svc.Store.AddComment(d.ID, store.Comment{Version: c.Version, Slide: c.Slide, SID: c.SID, Quote: truncate(c.Quote, 500), Body: c.Body, Author: authorOf(u, c.Author)})
+	out, err := s.svc.AddComment(d.ID, store.Comment{Version: c.Version, Slide: c.Slide, SID: c.SID, Quote: truncate(c.Quote, 500), Body: c.Body, Author: authorOf(u, c.Author)})
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -360,7 +360,7 @@ func (s *Server) addReply(w http.ResponseWriter, r *http.Request) {
 	if !readJSONBody(w, r, &rep) {
 		return
 	}
-	out, err := s.svc.Store.Reply(id, cid, store.Reply{Author: authorOf(u, rep.Author), Body: rep.Body, By: emailOf(u)})
+	out, err := s.svc.Reply(id, cid, store.Reply{Author: authorOf(u, rep.Author), Body: rep.Body, By: emailOf(u)})
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -382,7 +382,7 @@ func (s *Server) setCommentStatus(w http.ResponseWriter, r *http.Request) {
 	if !readJSONBody(w, r, &body) {
 		return
 	}
-	out, err := s.svc.Store.SetCommentStatus(id, cid, body.Status, authorOf(u, body.By))
+	out, err := s.svc.SetCommentStatus(id, cid, body.Status, authorOf(u, body.By), false)
 	if err != nil {
 		s.fail(w, err)
 		return

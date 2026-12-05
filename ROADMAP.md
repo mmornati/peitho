@@ -29,7 +29,8 @@ Peitho is built in small, usable steps. Each version is useful on its own.
 - [x] OAuth 2.1 on the MCP server with the same SSO (dynamic client registration, PKCE, refresh token rotation)
 - [x] Docker image (distroless, amd64/arm64, ghcr.io), Compose example with HTTPS
 - [x] PostgreSQL storage option (several instances behind a load balancer)
-- [ ] Notifications when an agent answers
+- [x] Notifications: webhooks (Slack, Google Chat, signed JSON) for comments, replies (agents included), resolutions and versions
+- [ ] Email notifications
 
 ## Later
 

@@ -1,0 +1,130 @@
+package notify
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+type sink struct {
+	mu     sync.Mutex
+	bodies [][]byte
+	sigs   []string
+	fail   int // answer 500 to the first fail requests
+}
+
+func (s *sink) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	b, _ := io.ReadAll(r.Body)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail > 0 {
+		s.fail--
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	s.bodies = append(s.bodies, b)
+	s.sigs = append(s.sigs, r.Header.Get("X-Peitho-Signature"))
+}
+
+func TestJSONWebhookIsSignedAndRetried(t *testing.T) {
+	s := &sink{fail: 1}
+	srv := httptest.NewServer(s)
+	defer srv.Close()
+	w, err := NewWebhooks(Options{BaseURL: "https://slides.example.com/", URLs: []string{srv.URL + "/hook"}, Secret: "k"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.retry = time.Millisecond
+	w.Notify(Event{Kind: KindReply, DeckID: 7, DeckTitle: "Q3", CommentID: 2, Author: "Claude for Alice", Agent: true, Body: "Done"})
+	w.Close()
+	if len(s.bodies) != 1 {
+		t.Fatalf("%d deliveries, want 1", len(s.bodies))
+	}
+	var e Event
+	if err := json.Unmarshal(s.bodies[0], &e); err != nil {
+		t.Fatal(err)
+	}
+	if e.URL != "https://slides.example.com/d/7" || !e.Agent || e.CommentID != 2 || e.Time.IsZero() {
+		t.Errorf("event = %+v", e)
+	}
+	if want := "sha256=" + Sign([]byte("k"), s.bodies[0]); s.sigs[0] != want {
+		t.Errorf("signature %q, want %q", s.sigs[0], want)
+	}
+}
+
+func TestGivesUpAfterThreeAttempts(t *testing.T) {
+	s := &sink{fail: 10}
+	srv := httptest.NewServer(s)
+	defer srv.Close()
+	w, err := NewWebhooks(Options{URLs: []string{srv.URL}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.retry = time.Millisecond
+	w.Notify(Event{Kind: KindComment, DeckID: 1})
+	w.Close()
+	if s.fail != 7 || len(s.bodies) != 0 {
+		t.Errorf("fail left %d, deliveries %d", s.fail, len(s.bodies))
+	}
+}
+
+func TestFormats(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://hooks.slack.com/services/T/B/x":           FormatSlack,
+		"https://chat.googleapis.com/v1/spaces/A/messages": FormatGoogleChat,
+		"https://ci.example.com/peitho":                    FormatJSON,
+	} {
+		u, _ := url.Parse(raw)
+		if got := formatOf(u); got != want {
+			t.Errorf("%s: %s, want %s", raw, got, want)
+		}
+	}
+	b, err := payload(FormatSlack, Event{Kind: KindComment, URL: "https://s/d/1", DeckTitle: "A <b> & c", Slide: "cover", Author: "Bob", Body: "Too long\nsecond line"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]string
+	_ = json.Unmarshal(b, &m)
+	want := "💬 *Bob* commented on slide cover of <https://s/d/1|A &lt;b&gt; &amp; c>\n> Too long\n> second line"
+	if m["text"] != want {
+		t.Errorf("text =\n%s\nwant\n%s", m["text"], want)
+	}
+}
+
+func TestTexts(t *testing.T) {
+	for _, c := range []struct {
+		e    Event
+		want string
+	}{
+		{Event{Kind: KindReply, CommentID: 3, Author: "Claude", Agent: true, URL: "u", DeckTitle: "D"}, "↩️ *Claude (agent)* replied to comment #3 of <u|D>"},
+		{Event{Kind: KindStatus, CommentID: 3, Author: "Ann", Status: "resolved", URL: "u", DeckTitle: "D"}, "✅ *Ann* resolved comment #3 of <u|D>"},
+		{Event{Kind: KindStatus, CommentID: 3, Author: "Ann", Status: "open", URL: "u", DeckTitle: "D"}, "✅ *Ann* reopened comment #3 of <u|D>"},
+		{Event{Kind: KindVersion, Version: 4, Author: "Ann", URL: "u", DeckTitle: "D"}, "🆕 *Ann* published version 4 of <u|D>"},
+	} {
+		if got := Text(c.e); got != c.want {
+			t.Errorf("Text = %q, want %q", got, c.want)
+		}
+	}
+	long := strings.Repeat("é", 400)
+	if got := Text(Event{Kind: KindComment, Body: long}); !strings.HasSuffix(got, strings.Repeat("é", 300)+"…") {
+		t.Error("long bodies are not truncated")
+	}
+}
+
+func TestRejectsBadURLs(t *testing.T) {
+	for _, raw := range []string{"ftp://x/y", "hooks.slack.com/x", "", "https://"} {
+		if _, err := NewWebhooks(Options{URLs: []string{raw}}); err == nil {
+			t.Errorf("%q accepted", raw)
+		}
+	}
+	_, err := NewWebhooks(Options{URLs: []string{"ftp://x/secret-token"}})
+	if err == nil || strings.Contains(err.Error(), "secret-token") {
+		t.Errorf("error leaks the URL: %v", err)
+	}
+}

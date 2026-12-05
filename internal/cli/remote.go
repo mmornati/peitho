@@ -25,6 +25,7 @@ import (
 	"github.com/mmornati/peitho/internal/access"
 	"github.com/mmornati/peitho/internal/auth"
 	"github.com/mmornati/peitho/internal/mcpserver"
+	"github.com/mmornati/peitho/internal/notify"
 	"github.com/mmornati/peitho/internal/publish"
 	"github.com/mmornati/peitho/internal/render"
 	"github.com/mmornati/peitho/internal/review"
@@ -78,6 +79,7 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 	domains := fs.String("allowed-domains", env("PEITHO_ALLOWED_DOMAINS"), "comma-separated email domains allowed to sign in")
 	emails := fs.String("allowed-emails", env("PEITHO_ALLOWED_EMAILS"), "comma-separated emails allowed to sign in, whatever their domain")
 	admins := fs.String("admins", env("PEITHO_ADMINS"), "comma-separated emails of administrators (see and manage every deck)")
+	webhooks := fs.String("webhooks", "", "comma-separated webhook URLs (Slack, Google Chat or JSON) told about comments, replies and versions (prefer $PEITHO_WEBHOOKS)")
 	insecure := fs.Bool("insecure-no-auth", os.Getenv("PEITHO_INSECURE_NO_AUTH") == "1", "allow a non-loopback address without sign-in")
 	pos, err := parse(fs, args)
 	if err != nil {
@@ -121,6 +123,19 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
 	svc := &review.Service{Store: st}
+	hooks := *webhooks
+	if hooks == "" {
+		hooks = os.Getenv("PEITHO_WEBHOOKS")
+	}
+	if urls := splitList(hooks); len(urls) > 0 {
+		wh, err := notify.NewWebhooks(notify.Options{BaseURL: base, URLs: urls, Secret: os.Getenv("PEITHO_WEBHOOK_SECRET"), Log: logger})
+		if err != nil {
+			_ = ln.Close()
+			return usageError(err.Error())
+		}
+		defer wh.Close()
+		svc.Notify = wh
+	}
 	var a *auth.Auth
 	if *issuer != "" {
 		secret := *clientSecret
@@ -148,6 +163,9 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 	fmt.Fprintf(stdout, "Peitho review server on %s\n", base)
 	fmt.Fprintf(stdout, "  decks:      %s/\n", base)
 	fmt.Fprintf(stdout, "  MCP server: %s/mcp\n", base)
+	if svc.Notify != nil {
+		fmt.Fprintf(stdout, "  webhooks:   %d\n", len(splitList(hooks)))
+	}
 	if dsn != "" {
 		fmt.Fprintf(stdout, "  data:       PostgreSQL (%s)\n", redactDSN(dsn))
 	} else {

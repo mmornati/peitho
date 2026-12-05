@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
-import { reviewDecks } from '../global-setup';
+import { createHmac } from 'node:crypto';
+import { reviewDecks, webhookSecret, webhookSink } from '../global-setup';
 
 const server = 'http://127.0.0.1:8799';
 let deck = 1;
@@ -119,4 +120,31 @@ test('the downloadable deck has no review widget', async ({ request }) => {
   const html = await (await request.get(`${server}/d/${deck}/raw`)).text();
   expect(html).not.toContain('PEITHO_REVIEW');
   expect(html).toContain('data-sid="why.h1"');
+});
+
+test('comments and replies reach the webhook, signed', async ({ request }) => {
+  const marker = `webhook check ${deck} ${Date.now()}`;
+  const c = await request.post(`${api}/comments`, { data: { version: 1, slide: 'cover', body: marker, author: 'Wanda' } });
+  expect(c.status()).toBe(201);
+  const { id } = await c.json();
+  await request.post(`${api}/comments/${id}/replies`, { data: { body: `re: ${marker}`, author: 'Bob' } });
+  // Leave the deck as the other tests expect it.
+  await request.post(`${api}/comments/${id}/status`, { data: { status: 'resolved', by: 'Wanda' } });
+
+  type Delivery = { body: string; signature: string };
+  let found: Delivery[] = [];
+  await expect
+    .poll(async () => {
+      const all: Delivery[] = await (await fetch(`${webhookSink}/received`)).json();
+      found = all.filter((d) => JSON.parse(d.body).commentId === id && JSON.parse(d.body).deckId === deck);
+      return found.length;
+    })
+    .toBe(3);
+  const [comment, reply, status] = found.map((d) => JSON.parse(d.body));
+  expect(comment).toMatchObject({ kind: 'comment', slide: 'cover', author: 'Wanda', body: marker, url: `${server}/d/${deck}` });
+  expect(reply).toMatchObject({ kind: 'reply', author: 'Bob', body: `re: ${marker}` });
+  expect(status).toMatchObject({ kind: 'status', status: 'resolved' });
+  for (const d of found) {
+    expect(d.signature).toBe('sha256=' + createHmac('sha256', webhookSecret).update(d.body).digest('hex'));
+  }
 });

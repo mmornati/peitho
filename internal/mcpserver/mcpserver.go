@@ -340,7 +340,7 @@ func (s *Server) register() {
 			if err != nil {
 				return nil, commentOutput{}, err
 			}
-			c, err := s.svc.Store.Reply(in.Deck, in.Comment, store.Reply{Author: orAgent(in.Author), Body: in.Body, Agent: true, By: byEmail(u)})
+			c, err := s.svc.Reply(in.Deck, in.Comment, store.Reply{Author: orAgent(in.Author), Body: in.Body, Agent: true, By: byEmail(u)})
 			return nil, commentOutput{c}, err
 		})
 
@@ -351,11 +351,11 @@ func (s *Server) register() {
 				return nil, commentOutput{}, err
 			}
 			if strings.TrimSpace(in.Reply) != "" {
-				if _, err := s.svc.Store.Reply(in.Deck, in.Comment, store.Reply{Author: orAgent(in.Author), Body: in.Reply, Agent: true, By: byEmail(u)}); err != nil {
+				if _, err := s.svc.Reply(in.Deck, in.Comment, store.Reply{Author: orAgent(in.Author), Body: in.Reply, Agent: true, By: byEmail(u)}); err != nil {
 					return nil, commentOutput{}, err
 				}
 			}
-			c, err := s.svc.Store.SetCommentStatus(in.Deck, in.Comment, store.StatusResolved, orAgent(in.Author))
+			c, err := s.svc.SetCommentStatus(in.Deck, in.Comment, store.StatusResolved, orAgent(in.Author), true)
 			return nil, commentOutput{c}, err
 		})
 
@@ -535,7 +535,7 @@ func (s *Server) publish(in publishInput, u *access.User) (publishOutput, error)
 		}
 	}
 	files[entry] = []byte(in.Markdown)
-	res, err := s.svc.Publish(review.PublishRequest{DeckID: in.Deck, Files: files, Entry: entry, Author: agentFor(in.Author, u), Message: in.Message, Owner: byEmail(u)})
+	res, err := s.svc.Publish(review.PublishRequest{DeckID: in.Deck, Files: files, Entry: entry, Author: agentFor(in.Author, u), Message: in.Message, Owner: byEmail(u), Agent: true})
 	if err != nil {
 		return publishOutput{}, err
 	}

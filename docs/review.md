@@ -72,6 +72,19 @@ Then ask: **"fix deck 1"** (or use the `fix_deck` prompt, `/mcp__peitho__fix_dec
 | `set_edit_status` | mark an inline edit applied or rejected |
 | `publish_deck` | build and publish a new version from Markdown (+ files) |
 
+## Notifications
+
+The server can post what happens on decks to webhooks: new comments, replies (from people or agents), resolved or reopened comments, and new versions. Set the URLs, comma-separated, in `PEITHO_WEBHOOKS` (or `--webhooks`, but the URLs are secrets: prefer the variable):
+
+```sh
+PEITHO_WEBHOOKS=https://hooks.slack.com/services/T000/B000/XXXX peitho serve
+```
+
+- **Slack** (`hooks.slack.com`, an [incoming webhook](https://api.slack.com/messaging/webhooks)) and **Google Chat** (`chat.googleapis.com`, a [space webhook](https://developers.google.com/workspace/chat/quickstart/webhooks)) get a one-line message with a link to the deck, and the start of the comment.
+- **Any other URL** gets the event as JSON: `kind` (`comment`, `reply`, `status`, `version`), `deckId`, `deckTitle`, `url`, `version`, `commentId`, `slide`, `author`, `agent`, `body`, `status`, `time`. With `PEITHO_WEBHOOK_SECRET` set, each request carries `X-Peitho-Signature: sha256=<hex HMAC-SHA256 of the body>`. Use it to plug in Teams workflows, email relays or your own bot.
+
+Every event goes to every webhook. Delivery is in the background, with three attempts; failures are logged without the URL.
+
 ## Storage
 
 Everything lives in the data folder as plain files: `decks/<id>/deck.json`, `decks/<id>/v<n>/index.html` and `source.zip`, and `decks/<id>/review.json` for comments and edits. Back it up by copying the folder. With `--database` (see [deploy.md](deploy.md#postgresql)) the same documents live in PostgreSQL tables instead.

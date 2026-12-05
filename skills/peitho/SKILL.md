@@ -29,3 +29,13 @@ Peitho builds a Markdown file into one self-contained HTML presentation.
 - One idea per slide, under 120 words. Prefer a list of 3 to 5 short items.
 - Use local images (`./assets/...`) so the HTML works offline.
 - When the user points at an element id such as `results.p2`, it means the second paragraph of the slide with id `results`.
+
+## Review feedback (MCP)
+
+When the user asks to "fix deck N" and the `peitho` MCP server is available:
+
+1. `get_feedback` with the deck id: open comments and pending text edits grouped by slide, with each slide's Markdown.
+2. Edit the source. If the current folder has a `.peitho.json` for that deck, edit the local files; otherwise use `get_deck` (and `get_source_file`).
+3. Apply each pending edit exactly (an edit's `sid` tells you the element), unless it is clearly wrong.
+4. Publish: `peitho publish <deck.md>` in the deck folder, or the `publish_deck` tool.
+5. `resolve_comment` each addressed comment with a one-line reply saying what changed; `set_edit_status` each edit (`applied` or `rejected` with a note). Use `reply_comment` to ask when a comment is unclear.

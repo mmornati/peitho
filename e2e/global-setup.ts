@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync, cpSync, readdirSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdirSync, rmSync, cpSync, readdirSync, openSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 export const root = resolve(__dirname, '..');
@@ -38,4 +38,39 @@ export default function globalSetup() {
       execFileSync(peitho, ['build', path, '--theme', theme, '-o', join(out, `${name}-${theme}.html`)], { stdio: 'inherit' });
     }
   }
+
+  return startReviewServer(peitho, decks.showcase);
+}
+
+export const reviewServer = 'http://127.0.0.1:8799';
+
+/** One review deck per browser project, so that projects running in parallel do not share comments. */
+export const reviewDecks: Record<string, number> = { chromium: 1, firefox: 2, webkit: 3 };
+
+/** Starts "peitho serve" on a fresh data folder and publishes the showcase deck once per browser. */
+async function startReviewServer(peitho: string, deck: string) {
+  const data = join(out, 'server-data');
+  mkdirSync(data, { recursive: true });
+  const log = openSync(join(out, 'server.log'), 'w');
+  const proc = spawn(peitho, ['serve', '--addr', '127.0.0.1:8799', '--data', data], { stdio: ['ignore', log, log] });
+  const deadline = Date.now() + 15_000;
+  for (;;) {
+    try {
+      const r = await fetch(`${reviewServer}/healthz`);
+      if (r.ok) break;
+    } catch {
+      /* not up yet */
+    }
+    if (Date.now() > deadline) {
+      proc.kill();
+      throw new Error('peitho serve did not start');
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  for (let i = 0; i < Object.keys(reviewDecks).length; i++) {
+    execFileSync(peitho, ['publish', deck, '--server', reviewServer, '--new', '-m', 'e2e'], { stdio: 'inherit' });
+  }
+  return async () => {
+    proc.kill();
+  };
 }

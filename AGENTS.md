@@ -6,4 +6,5 @@
 - End-to-end tests: `cd e2e && npm ci && npx playwright test`. They build the binary and the example decks themselves.
 - The `data-sid` scheme (`<slide-id>.<kind><n>`) is a public contract used by review comments: do not change it casually.
 - The output must stay a single self-contained HTML file that works offline.
-- Docs for deck authors: `docs/format.md`, `docs/themes.md`. For agents writing decks: `skills/peitho/SKILL.md`.
+- Docs for deck authors: `docs/format.md`, `docs/themes.md`, `docs/review.md` (server, widget, MCP).
+- The review widget (`internal/server/assets/review.js`) is injected by the server only; it must never end up in a built deck. For agents writing decks: `skills/peitho/SKILL.md`.

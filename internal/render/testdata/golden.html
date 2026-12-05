@@ -333,8 +333,13 @@ body { font-family: var(--pt-font-body); color: var(--pt-color-text); -webkit-fo
     return 0;
   }
 
+  var viewport = document.querySelector(".pt-viewport");
+
   function scale() {
-    var s = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+    // The viewport can be narrower than the window (e.g. when a review panel is open).
+    var w = viewport.clientWidth || window.innerWidth;
+    var h = viewport.clientHeight || window.innerHeight;
+    var s = Math.min(w / 1280, h / 720);
     stage.style.transform = "scale(" + s + ")";
   }
 

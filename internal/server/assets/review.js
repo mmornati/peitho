@@ -1,0 +1,287 @@
+/* Peitho review widget: comment on any element, edit text inline, reply and resolve.
+   Injected by the review server; never part of the built deck file. */
+(function () {
+  "use strict";
+  var cfg = window.PEITHO_REVIEW;
+  if (!cfg || !window.peitho) return;
+
+  var state = { on: false, all: false, comments: [], edits: [], sig: "" };
+  var nameKey = "peitho.reviewer";
+
+  function el(tag, attrs, children) {
+    var e = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      if (k === "text") e.textContent = attrs[k];
+      else if (k.slice(0, 2) === "on") e.addEventListener(k.slice(2), attrs[k]);
+      else e.setAttribute(k, attrs[k]);
+    });
+    (children || []).forEach(function (c) { if (c) e.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+    return e;
+  }
+
+  function me() { return (localStorage.getItem(nameKey) || "").trim() || "Anonymous"; }
+
+  function api(method, path, body) {
+    return fetch(cfg.api + path, {
+      method: method,
+      headers: body ? { "Content-Type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined
+    }).then(function (r) {
+      return r.json().then(function (j) {
+        if (!r.ok) throw new Error(j.error || r.statusText);
+        return j;
+      });
+    });
+  }
+
+  function when(iso) {
+    var d = new Date(iso);
+    return d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) + " " + d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  }
+
+  function activeSlide() { return window.peitho.slide(); }
+  function slideId() { return activeSlide().getAttribute("data-slide-id"); }
+  function blockText(node) { return (node.innerText || node.textContent || "").trim(); }
+
+  // ---- toolbar
+  var toggleBtn = el("button", { type: "button", class: "prv-toggle", "data-prv": "toggle", title: "Review mode (C)", onclick: function () { setOn(!state.on); } }, ["Review"]);
+  var countBadge = el("span", { class: "prv-count", "data-prv": "count" });
+  toggleBtn.appendChild(countBadge);
+  var versionTag = el("span", { class: "prv-version" }, ["v" + cfg.version + (cfg.version === cfg.latest ? "" : " (old)")]);
+  var bar = el("div", { class: "prv-bar" }, [toggleBtn, versionTag]);
+  if (cfg.version !== cfg.latest) {
+    bar.appendChild(el("a", { class: "prv-latest", href: cfg.base }, ["Open latest (v" + cfg.latest + ")"]));
+  }
+  document.body.appendChild(bar);
+
+  // ---- panel
+  var nameInput = el("input", { type: "text", class: "prv-name", placeholder: "Your name", "aria-label": "Your name", value: localStorage.getItem(nameKey) || "" });
+  nameInput.addEventListener("change", function () { localStorage.setItem(nameKey, nameInput.value.trim()); });
+  var scopeBtn = el("button", { type: "button", class: "prv-scope", "data-prv": "scope", onclick: function () { state.all = !state.all; renderPanel(); } });
+  var list = el("div", { class: "prv-list", "data-prv": "list" });
+  var panel = el("aside", { class: "prv-panel", "aria-label": "Review" }, [
+    el("div", { class: "prv-head" }, [
+      el("strong", { text: cfg.title || "Review" }),
+      el("button", { type: "button", class: "prv-close", "aria-label": "Close review", onclick: function () { setOn(false); } }, ["×"])
+    ]),
+    el("div", { class: "prv-help", text: "Click any element of the slide to comment on it or edit its text." }),
+    nameInput,
+    scopeBtn,
+    list
+  ]);
+  document.body.appendChild(panel);
+
+  // ---- popover
+  var pop = null;
+  function closePop() {
+    if (!pop) return;
+    if (pop.editing) { pop.target.contentEditable = "false"; pop.target.innerHTML = pop.originalHTML; }
+    pop.target.classList.remove("prv-selected");
+    pop.node.remove();
+    pop = null;
+  }
+
+  function openPop(target) {
+    closePop();
+    var sid = target.getAttribute("data-sid");
+    var text = el("textarea", { class: "prv-input", rows: "3", placeholder: "Comment on this element…", "aria-label": "Comment" });
+    var status = el("div", { class: "prv-status" });
+    var commentBtn = el("button", { type: "button", class: "prv-primary", "data-prv": "submit-comment" }, ["Comment"]);
+    var editBtn = el("button", { type: "button", "data-prv": "edit-text" }, ["Edit text"]);
+    var cancelBtn = el("button", { type: "button", "data-prv": "cancel", onclick: closePop }, ["Cancel"]);
+    var node = el("div", { class: "prv-pop", role: "dialog", "aria-label": "Comment on " + sid }, [
+      el("div", { class: "prv-sid", text: sid }), text, el("div", { class: "prv-actions" }, [commentBtn, editBtn, cancelBtn]), status
+    ]);
+    document.body.appendChild(node);
+    var r = target.getBoundingClientRect();
+    var top = Math.min(r.bottom + 8, window.innerHeight - 190);
+    var left = Math.min(Math.max(8, r.left), window.innerWidth - 340 - (state.on ? 340 : 0));
+    node.style.top = Math.max(8, top) + "px";
+    node.style.left = Math.max(8, left) + "px";
+    target.classList.add("prv-selected");
+    pop = { node: node, target: target, editing: false, originalHTML: target.innerHTML, before: blockText(target) };
+    text.focus();
+
+    commentBtn.addEventListener("click", function () {
+      if (pop.editing) return saveEdit();
+      var body = text.value.trim();
+      if (!body) { status.textContent = "Write a comment first."; return; }
+      commentBtn.disabled = true;
+      api("POST", "/comments", { version: cfg.version, slide: slideId(), sid: sid, quote: pop.before.slice(0, 300), body: body, author: me() })
+        .then(function () { closePop(); refresh(true); })
+        .catch(function (e) { status.textContent = e.message; commentBtn.disabled = false; });
+    });
+
+    editBtn.addEventListener("click", function () {
+      if (pop.editing) { closePop(); return; }
+      pop.editing = true;
+      text.style.display = "none";
+      commentBtn.textContent = "Save edit";
+      commentBtn.setAttribute("data-prv", "save-edit");
+      editBtn.textContent = "Discard";
+      status.textContent = "Edit the text directly on the slide, then save.";
+      target.contentEditable = "true";
+      target.focus();
+    });
+
+    function saveEdit() {
+      var after = blockText(target);
+      if (after === pop.before) { status.textContent = "Nothing changed."; return; }
+      commentBtn.disabled = true;
+      api("POST", "/edits", { version: cfg.version, slide: slideId(), sid: sid, before: pop.before, after: after, author: me() })
+        .then(function () {
+          target.contentEditable = "false";
+          target.classList.add("prv-edited");
+          pop.editing = false;
+          pop.originalHTML = target.innerHTML;
+          closePop();
+          refresh(true);
+        })
+        .catch(function (e) { status.textContent = e.message; commentBtn.disabled = false; });
+    }
+  }
+
+  // ---- interactions on the deck
+  document.addEventListener("mouseover", function (e) {
+    if (!state.on || pop) return;
+    var t = e.target.closest && e.target.closest(".pt-slide.is-active [data-sid]");
+    document.querySelectorAll(".prv-hover").forEach(function (n) { if (n !== t) n.classList.remove("prv-hover"); });
+    if (t) t.classList.add("prv-hover");
+  });
+
+  document.addEventListener("click", function (e) {
+    if (!state.on) return;
+    if (e.target.closest(".prv-pop, .prv-panel, .prv-bar, .pt-controls, .pt-overview, .pt-notes-panel")) return;
+    var t = e.target.closest(".pt-slide.is-active [data-sid]");
+    if (!t) { if (!(pop && pop.editing)) closePop(); return; }
+    if (pop && pop.editing && pop.target.contains(t)) return;
+    // Prefer the block wrapper unless an image was clicked.
+    if (t.tagName !== "IMG") t = t.closest(".pt-b") || t;
+    e.preventDefault();
+    e.stopPropagation();
+    openPop(t);
+  }, true);
+
+  document.addEventListener("keydown", function (e) {
+    var t = e.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) {
+      if (e.key === "Escape") closePop();
+      return;
+    }
+    if ((e.key === "c" || e.key === "C") && !e.metaKey && !e.ctrlKey && !e.altKey) { setOn(!state.on); e.preventDefault(); }
+    if (e.key === "Escape") closePop();
+  });
+
+  function setOn(on) {
+    state.on = on;
+    document.body.classList.toggle("prv-on", on);
+    toggleBtn.setAttribute("aria-pressed", on ? "true" : "false");
+    if (!on) closePop();
+    window.dispatchEvent(new Event("resize"));
+    renderPanel();
+  }
+
+  // ---- rendering
+  function threadCard(c) {
+    var replyInput = el("textarea", { class: "prv-input", rows: "2", placeholder: "Reply…", "aria-label": "Reply" });
+    var card = el("div", { class: "prv-thread" + (c.status === "resolved" ? " is-resolved" : ""), "data-comment": String(c.id) }, [
+      el("div", { class: "prv-meta" }, [
+        el("button", { type: "button", class: "prv-link", text: c.slide + (c.sid ? " › " + c.sid.split(".").pop() : ""), onclick: function () { goTo(c.slide, c.sid); } }),
+        el("span", { text: " · v" + c.version + (c.status === "resolved" ? " · resolved" + (c.resolvedVersion ? " in v" + c.resolvedVersion : "") : "") })
+      ]),
+      c.quote ? el("blockquote", { class: "prv-quote", text: c.quote.length > 140 ? c.quote.slice(0, 140) + "…" : c.quote }) : null,
+      el("div", { class: "prv-msg" }, [el("b", { text: c.author }), el("span", { class: "prv-when", text: " " + when(c.createdAt) }), el("p", { text: c.body })])
+    ]);
+    (c.replies || []).forEach(function (r) {
+      card.appendChild(el("div", { class: "prv-msg prv-reply" + (r.agent ? " is-agent" : "") }, [
+        el("b", { text: r.author }), r.agent ? el("span", { class: "prv-tag", text: "agent" }) : null,
+        el("span", { class: "prv-when", text: " " + when(r.createdAt) }), el("p", { text: r.body })
+      ]));
+    });
+    var send = el("button", { type: "button", "data-prv": "reply" }, ["Reply"]);
+    send.addEventListener("click", function () {
+      var body = replyInput.value.trim();
+      if (!body) return;
+      send.disabled = true;
+      api("POST", "/comments/" + c.id + "/replies", { body: body, author: me() }).then(function () { refresh(true); }).catch(function () { send.disabled = false; });
+    });
+    var resolve = el("button", { type: "button", "data-prv": c.status === "resolved" ? "reopen" : "resolve" }, [c.status === "resolved" ? "Reopen" : "Resolve"]);
+    resolve.addEventListener("click", function () {
+      api("POST", "/comments/" + c.id + "/status", { status: c.status === "resolved" ? "open" : "resolved", by: me() }).then(function () { refresh(true); });
+    });
+    card.appendChild(replyInput);
+    card.appendChild(el("div", { class: "prv-actions" }, [send, resolve]));
+    return card;
+  }
+
+  function editCard(e) {
+    return el("div", { class: "prv-thread prv-edit is-" + e.status, "data-edit": String(e.id) }, [
+      el("div", { class: "prv-meta" }, [
+        el("button", { type: "button", class: "prv-link", text: e.slide + " › " + e.sid.split(".").pop(), onclick: function () { goTo(e.slide, e.sid); } }),
+        el("span", { text: " · text edit · " + e.status + (e.appliedVersion ? " in v" + e.appliedVersion : "") })
+      ]),
+      el("div", { class: "prv-msg" }, [el("b", { text: e.author }), el("span", { class: "prv-when", text: " " + when(e.createdAt) })]),
+      el("del", { class: "prv-before", text: e.before }),
+      el("ins", { class: "prv-after", text: e.after }),
+      e.note ? el("p", { class: "prv-note", text: e.note }) : null
+    ]);
+  }
+
+  function goTo(slide, sid) {
+    var slides = document.querySelectorAll(".pt-slide");
+    for (var i = 0; i < slides.length; i++) {
+      if (slides[i].getAttribute("data-slide-id") === slide) { window.peitho.go(i); break; }
+    }
+    if (sid) {
+      var t = document.querySelector('.pt-slide.is-active [data-sid="' + sid.replace(/"/g, "") + '"]');
+      if (t) { t.classList.add("prv-flash"); setTimeout(function () { t.classList.remove("prv-flash"); }, 1200); }
+    }
+  }
+
+  function renderPanel() {
+    if (pop || (document.activeElement && panel.contains(document.activeElement) && document.activeElement.tagName === "TEXTAREA" && document.activeElement.value)) return;
+    var sl = slideId();
+    scopeBtn.textContent = state.all ? "Showing: all slides" : "Showing: this slide";
+    list.innerHTML = "";
+    var comments = state.comments.filter(function (c) { return state.all ? c.status === "open" : c.slide === sl; });
+    var edits = state.edits.filter(function (e) { return state.all ? e.status === "pending" : e.slide === sl; });
+    comments.sort(function (a, b) { return (a.status === b.status ? 0 : a.status === "open" ? -1 : 1) || a.id - b.id; });
+    comments.forEach(function (c) { list.appendChild(threadCard(c)); });
+    edits.forEach(function (e) { list.appendChild(editCard(e)); });
+    if (!comments.length && !edits.length) list.appendChild(el("p", { class: "prv-empty", text: state.all ? "No open comments." : "No comments on this slide yet." }));
+    renderMarks();
+  }
+
+  function renderMarks() {
+    document.querySelectorAll(".prv-commented").forEach(function (n) { n.classList.remove("prv-commented"); n.removeAttribute("data-prv-count"); });
+    var counts = {};
+    state.comments.forEach(function (c) { if (c.status === "open" && c.sid && c.version <= cfg.latest) counts[c.sid] = (counts[c.sid] || 0) + 1; });
+    Object.keys(counts).forEach(function (sid) {
+      var n = document.querySelector('[data-sid="' + sid.replace(/"/g, "") + '"]');
+      if (n) { n.classList.add("prv-commented"); n.setAttribute("data-prv-count", String(counts[sid])); }
+    });
+    state.edits.forEach(function (e) {
+      if (e.status !== "pending" || e.version !== cfg.version) return;
+      var n = document.querySelector('[data-sid="' + e.sid.replace(/"/g, "") + '"]');
+      if (n) n.classList.add("prv-edited");
+    });
+    var open = state.comments.filter(function (c) { return c.status === "open"; }).length;
+    countBadge.textContent = open ? String(open) : "";
+  }
+
+  function refresh(force) {
+    return Promise.all([api("GET", "/comments"), api("GET", "/edits")]).then(function (res) {
+      var sig = JSON.stringify(res);
+      if (!force && sig === state.sig) return;
+      state.sig = sig;
+      state.comments = res[0];
+      state.edits = res[1];
+      renderPanel();
+    }).catch(function () { /* server unreachable: keep the last state */ });
+  }
+
+  window.peitho.onChange(function () { closePop(); renderPanel(); });
+  refresh(true);
+  setInterval(refresh, 4000);
+  window.peithoReview = { refresh: refresh, setOn: setOn };
+})();

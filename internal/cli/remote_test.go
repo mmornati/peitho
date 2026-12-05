@@ -1,0 +1,115 @@
+package cli
+
+import (
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/mmornati/peitho/internal/mcpserver"
+	"github.com/mmornati/peitho/internal/review"
+	"github.com/mmornati/peitho/internal/server"
+	"github.com/mmornati/peitho/internal/store"
+)
+
+func testServer(t *testing.T) (*httptest.Server, *store.Store) {
+	t.Helper()
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &review.Service{Store: st}
+	srv := server.New(svc, slog.New(slog.NewTextHandler(io.Discard, nil)), mcpserver.New(svc, "http://x", "test").Handler(false))
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	return ts, st
+}
+
+func TestPublishAndPull(t *testing.T) {
+	ts, st := testServer(t)
+	t.Setenv("PEITHO_SERVER", "")
+	dir := filepath.Join(t.TempDir(), "talk")
+	if code, _, stderr := run("new", dir); code != 0 {
+		t.Fatal(stderr)
+	}
+	deckPath := filepath.Join(dir, "slides.md")
+	// Build output must not be published.
+	if code, _, stderr := run("build", deckPath); code != 0 {
+		t.Fatal(stderr)
+	}
+
+	code, out, stderr := run("publish", deckPath, "--server", ts.URL, "-m", "v1", "--author", "marco")
+	if code != 0 || !strings.Contains(out, "published deck 1 version 1") {
+		t.Fatalf("publish: %d %s %s", code, out, stderr)
+	}
+	var l link
+	b, _ := os.ReadFile(filepath.Join(dir, linkFile))
+	if err := json.Unmarshal(b, &l); err != nil || l.Deck != 1 || l.Server != ts.URL {
+		t.Fatalf("link file: %s", b)
+	}
+	files, _, err := st.SourceFiles(1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name := range files {
+		if strings.HasPrefix(name, "dist/") || strings.HasPrefix(name, ".") {
+			t.Errorf("published %s", name)
+		}
+	}
+	if _, ok := files["assets/diagram.svg"]; !ok {
+		t.Error("assets not published")
+	}
+
+	// The link file is reused: same deck, next version, without --server.
+	code, out, _ = run("publish", deckPath)
+	if code != 0 || !strings.Contains(out, "published deck 1 version 2") {
+		t.Fatalf("republish: %s", out)
+	}
+	code, out, _ = run("publish", deckPath, "--new")
+	if code != 0 || !strings.Contains(out, "published deck 2 version 1") {
+		t.Fatalf("publish --new: %s", out)
+	}
+
+	pulled := filepath.Join(t.TempDir(), "copy")
+	code, out, stderr = run("pull", "1", "--server", ts.URL, "-o", pulled)
+	if code != 0 || !strings.Contains(out, "pulled deck 1") {
+		t.Fatalf("pull: %s %s", out, stderr)
+	}
+	if _, err := os.Stat(filepath.Join(pulled, "slides.md")); err != nil {
+		t.Fatal(err)
+	}
+	if l := readLink(pulled); l.Deck != 1 {
+		t.Fatalf("pulled link: %+v", l)
+	}
+}
+
+func TestPublishErrors(t *testing.T) {
+	ts, _ := testServer(t)
+	dir := t.TempDir()
+	bad := filepath.Join(dir, "bad.md")
+	_ = os.WriteFile(bad, []byte("<!-- layout: nope -->\n# A\n"), 0o644)
+	if code, _, stderr := run("publish", bad, "--server", ts.URL); code != 1 || !strings.Contains(stderr, "lint") {
+		t.Fatalf("lint error not reported: %d %s", code, stderr)
+	}
+	good := filepath.Join(dir, "good.md")
+	_ = os.WriteFile(good, []byte("# A\n"), 0o644)
+	if code, _, stderr := run("publish", good, "--server", "http://127.0.0.1:1"); code != 1 || !strings.Contains(stderr, "peitho serve") {
+		t.Fatalf("unreachable server: %d %s", code, stderr)
+	}
+	if code, _, _ := run("publish", good, "--server", ts.URL, "--deck", "42"); code != 1 {
+		t.Fatal("unknown deck accepted")
+	}
+	if code, _, _ := run("pull", "x"); code != 2 {
+		t.Fatal("bad deck id accepted")
+	}
+	if code, _, _ := run("pull", "9", "--server", ts.URL, "-o", t.TempDir()); code != 1 {
+		t.Fatal("unknown deck pulled")
+	}
+	if code, _, _ := run("serve", "extra"); code != 2 {
+		t.Fatal("serve accepted a positional argument")
+	}
+}

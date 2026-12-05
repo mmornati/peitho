@@ -7,13 +7,19 @@ import (
 	"testing"
 )
 
-func newStore(t *testing.T) *Store {
-	t.Helper()
-	s, err := Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s
+// forEachBackend runs a test on the folder backend, and on PostgreSQL when
+// PEITHO_TEST_POSTGRES holds a connection string (CI does).
+func forEachBackend(t *testing.T, fn func(t *testing.T, s *Store)) {
+	t.Run("files", func(t *testing.T) {
+		s, err := Open(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		fn(t, s)
+	})
+	t.Run("postgres", func(t *testing.T) {
+		fn(t, openTestPostgres(t))
+	})
 }
 
 func pub(t *testing.T, s *Store, id int) *Deck {
@@ -29,8 +35,9 @@ func pub(t *testing.T, s *Store, id int) *Deck {
 	return d
 }
 
-func TestPublishVersions(t *testing.T) {
-	s := newStore(t)
+func TestPublishVersions(t *testing.T) { forEachBackend(t, testPublishVersions) }
+
+func testPublishVersions(t *testing.T, s *Store) {
 	d := pub(t, s, 0)
 	if d.ID != 1 || d.Latest() != 1 {
 		t.Fatalf("first deck: %+v", d)
@@ -62,8 +69,9 @@ func TestPublishVersions(t *testing.T) {
 	}
 }
 
-func TestCommentsLifecycle(t *testing.T) {
-	s := newStore(t)
+func TestCommentsLifecycle(t *testing.T) { forEachBackend(t, testCommentsLifecycle) }
+
+func testCommentsLifecycle(t *testing.T, s *Store) {
 	pub(t, s, 0)
 	c, err := s.AddComment(1, Comment{Slide: "a", SID: "a.h1", Body: "fix"})
 	if err != nil {
@@ -103,8 +111,9 @@ func TestCommentsLifecycle(t *testing.T) {
 	}
 }
 
-func TestEdits(t *testing.T) {
-	s := newStore(t)
+func TestEdits(t *testing.T) { forEachBackend(t, testEdits) }
+
+func testEdits(t *testing.T, s *Store) {
 	pub(t, s, 0)
 	if _, err := s.AddEdit(1, Edit{SID: "a.p1", Before: "x", After: "x"}); err == nil {
 		t.Error("no-op edit accepted")
@@ -174,4 +183,29 @@ func TestZipRoundTrip(t *testing.T) {
 	if _, err := Unzip(buf.Bytes()); err == nil {
 		t.Error("zip slip entry accepted")
 	}
+}
+
+func TestBlobs(t *testing.T) {
+	forEachBackend(t, func(t *testing.T, s *Store) {
+		if _, err := s.Blob("auth/tokens.json"); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("missing blob: %v", err)
+		}
+		for i := range 3 {
+			err := s.UpdateBlob("auth/tokens.json", func(old []byte) ([]byte, error) {
+				return append(old, byte('a'+i)), nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		b, err := s.Blob("auth/tokens.json")
+		if err != nil || string(b) != "abc" {
+			t.Fatalf("blob = %q, %v", b, err)
+		}
+		for _, bad := range []string{"tokens.json", "auth/../x", "/auth/x", "auth//x", "decks/1/deck.json"} {
+			if _, err := s.Blob(bad); err == nil || errors.Is(err, ErrNotFound) {
+				t.Errorf("Blob(%q) accepted", bad)
+			}
+		}
+	})
 }

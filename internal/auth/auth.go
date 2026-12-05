@@ -14,7 +14,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -39,9 +38,10 @@ type Config struct {
 	AllowedEmails []string
 	// Admins can see and manage every deck.
 	Admins []string
-	// DataDir holds the session key and the token store.
-	DataDir string
-	// SessionKey signs cookies. Empty: a random key kept in DataDir.
+	// Blobs keeps the session key and the token store; the deck store
+	// implements it, so instances sharing a database share sign-ins.
+	Blobs BlobStore
+	// SessionKey signs cookies. Empty: a random key kept in Blobs.
 	SessionKey []byte
 	// HTTPClient is used to talk to the provider (tests).
 	HTTPClient *http.Client
@@ -107,12 +107,11 @@ func New(ctx context.Context, cfg Config) (*Auth, error) {
 		case <-time.After(delay):
 		}
 	}
-	dir := filepath.Join(cfg.DataDir, "auth")
-	tokens, err := newTokenStore(dir)
-	if err != nil {
-		return nil, err
+	if cfg.Blobs == nil {
+		return nil, errors.New("auth: no blob store")
 	}
-	key, err := loadOrCreateKey(dir, cfg.SessionKey)
+	tokens := newTokenStore(cfg.Blobs)
+	key, err := loadOrCreateKey(cfg.Blobs, cfg.SessionKey)
 	if err != nil {
 		return nil, err
 	}

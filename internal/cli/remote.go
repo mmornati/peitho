@@ -11,6 +11,7 @@ import (
 	"mime/multipart"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -68,7 +69,8 @@ func serverURL(flagValue, linked string) string {
 func cmdServe(args []string, stdout, stderr io.Writer) error {
 	fs := newFlags("serve")
 	addr := fs.String("addr", envOr("PEITHO_ADDR", "127.0.0.1:8790"), "listen address")
-	data := fs.String("data", envOr("PEITHO_DATA", "peitho-data"), "data folder")
+	data := fs.String("data", envOr("PEITHO_DATA", "peitho-data"), "data folder (ignored with a database)")
+	database := fs.String("database", "", "PostgreSQL URL: keep decks, reviews and sign-ins in PostgreSQL instead of the data folder (prefer $PEITHO_DATABASE_URL)")
 	public := fs.String("url", env("PEITHO_URL"), "public base URL used in links and sign-in redirects (default: http://<addr>)")
 	issuer := fs.String("oidc-issuer", env("PEITHO_OIDC_ISSUER"), "OpenID Connect issuer: turns on sign-in (e.g. https://accounts.google.com)")
 	clientID := fs.String("oidc-client-id", env("PEITHO_OIDC_CLIENT_ID"), "OIDC client id")
@@ -84,10 +86,22 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 	if len(pos) != 0 {
 		return usageError("serve takes no positional arguments")
 	}
-	st, err := store.Open(*data)
+	dsn := *database
+	if dsn == "" {
+		dsn = os.Getenv("PEITHO_DATABASE_URL")
+	}
+	var st *store.Store
+	if dsn != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		st, err = store.OpenPostgres(ctx, dsn)
+		cancel()
+	} else {
+		st, err = store.Open(*data)
+	}
 	if err != nil {
 		return err
 	}
+	defer func() { _ = st.Close() }()
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
 		return err
@@ -116,7 +130,7 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 		a, err = auth.New(context.Background(), auth.Config{
 			BaseURL: base, Issuer: *issuer, ClientID: *clientID, ClientSecret: secret,
 			AllowedDomains: splitList(*domains), AllowedEmails: splitList(*emails), Admins: splitList(*admins),
-			DataDir: *data, SessionKey: []byte(os.Getenv("PEITHO_SESSION_KEY")), Log: logger,
+			Blobs: st, SessionKey: []byte(os.Getenv("PEITHO_SESSION_KEY")), Log: logger,
 		})
 		if err != nil {
 			_ = ln.Close()
@@ -134,7 +148,11 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 	fmt.Fprintf(stdout, "Peitho review server on %s\n", base)
 	fmt.Fprintf(stdout, "  decks:      %s/\n", base)
 	fmt.Fprintf(stdout, "  MCP server: %s/mcp\n", base)
-	fmt.Fprintf(stdout, "  data:       %s\n", *data)
+	if dsn != "" {
+		fmt.Fprintf(stdout, "  data:       PostgreSQL (%s)\n", redactDSN(dsn))
+	} else {
+		fmt.Fprintf(stdout, "  data:       %s\n", *data)
+	}
 	if a != nil {
 		fmt.Fprintf(stdout, "  sign-in:    %s\n", *issuer)
 	}
@@ -364,4 +382,14 @@ func cmdPull(args []string, stdout io.Writer) error {
 	}
 	fmt.Fprintf(stdout, "pulled deck %d into %s (%d files)\n", id, dir, len(files))
 	return nil
+}
+
+// redactDSN keeps the host and database of a PostgreSQL URL, never the
+// password.
+func redactDSN(dsn string) string {
+	u, err := url.Parse(dsn)
+	if err != nil || u.Host == "" {
+		return "connection string"
+	}
+	return u.Host + u.Path
 }

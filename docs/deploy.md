@@ -19,6 +19,7 @@ The image is distroless and runs as a non-root user. Data (decks, versions, comm
 |---|---|---|
 | `PEITHO_ADDR` | `0.0.0.0:8790` | listen address |
 | `PEITHO_DATA` | `/data` | data folder |
+| `PEITHO_DATABASE_URL` | | PostgreSQL URL: store everything in PostgreSQL instead of the data folder |
 | `PEITHO_URL` | | public URL (required with sign-in) |
 | `PEITHO_INSECURE_NO_AUTH` | | `1` to run without sign-in on a public address: only for a trusted network |
 
@@ -46,10 +47,21 @@ Use `https://slides.example.com/auth/callback` as the redirect URI of the OAuth 
 
 Download a binary from the [releases](https://github.com/mmornati/peitho/releases) (or `go install github.com/mmornati/peitho/cmd/peitho@latest`) and run `peitho serve` with the same flags or variables, behind any reverse proxy that terminates HTTPS.
 
+## PostgreSQL
+
+By default the server keeps its data in files, so one instance per data folder. Set `PEITHO_DATABASE_URL` (or `--database`) to keep decks, versions, comments, sign-in tokens and the session key in PostgreSQL instead:
+
+```sh
+PEITHO_DATABASE_URL='postgres://peitho:secret@db:5432/peitho?sslmode=require' peitho serve
+```
+
+- Several instances can then share the database behind a load balancer: sign-ins, tokens and MCP clients work on every instance. Writes are serialized by a PostgreSQL advisory lock, which is plenty for review traffic.
+- Peitho creates its tables (`peitho_decks`, `peitho_versions`, `peitho_reviews`, `peitho_blobs`) on start; the user needs the right to create tables in its schema the first time. Use `search_path` in the URL to pick a schema.
+- Tested in CI with PostgreSQL 18.
+- Prefer the environment variable to the flag: a password on the command line shows in `ps`. The startup banner prints only the host and database.
+
+The Compose example has a PostgreSQL service you can turn on: uncomment it and set `PEITHO_DATABASE_URL` in `peitho.env`.
+
 ## Backups
 
-Everything is in the data folder: copy it (or the Docker volume) while the server runs. Files are written atomically.
-
-## Limits
-
-The server keeps its data in files: run one instance per data folder. A Postgres backend for several instances is on the [roadmap](../ROADMAP.md).
+With files, everything is in the data folder: copy it (or the Docker volume) while the server runs. Files are written atomically. With PostgreSQL, back up the database as usual (`pg_dump`).

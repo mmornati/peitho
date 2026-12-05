@@ -8,8 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -92,27 +90,31 @@ func (a *Auth) readSession(r *http.Request) *session {
 	return &s
 }
 
+const sessionKeyName = "auth/session.key"
+
 // loadOrCreateKey returns the session signing key: the given one, or a
-// random key stored in dir/session.key on first use.
-func loadOrCreateKey(dir string, given []byte) ([]byte, error) {
+// random key kept in the auth/session.key blob, created on first use. The
+// first instance to start creates it; the others read the same key.
+func loadOrCreateKey(blobs BlobStore, given []byte) ([]byte, error) {
 	if len(given) > 0 {
 		if len(given) < 32 {
 			return nil, errors.New("the session key must be at least 32 bytes")
 		}
 		return given, nil
 	}
-	p := filepath.Join(dir, "session.key")
-	if b, err := os.ReadFile(p); err == nil && len(b) >= 32 { //nolint:gosec // path built from the server's data folder
-		return b, nil
-	}
-	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
-		return nil, err
-	}
-	if err := os.WriteFile(p, key, 0o600); err != nil {
-		return nil, err
-	}
-	return key, nil
+	var key []byte
+	err := blobs.UpdateBlob(sessionKeyName, func(old []byte) ([]byte, error) {
+		if len(old) >= 32 {
+			key = old
+			return old, nil
+		}
+		key = make([]byte, 32)
+		if _, err := rand.Read(key); err != nil {
+			return nil, err
+		}
+		return key, nil
+	})
+	return key, err
 }
 
 // randomString returns n random bytes, base64url-encoded.

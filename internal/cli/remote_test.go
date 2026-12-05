@@ -134,3 +134,14 @@ func TestServeRefusesPublicAddressWithoutSignIn(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestRedactDSN(t *testing.T) {
+	for in, want := range map[string]string{
+		"postgres://peitho:s3cret@db:5432/peitho?sslmode=require": "db:5432/peitho",
+		"host=db user=peitho password=s3cret":                     "connection string",
+	} {
+		if got := redactDSN(in); got != want {
+			t.Errorf("redactDSN(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

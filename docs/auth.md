@@ -36,7 +36,7 @@ peitho serve --addr 0.0.0.0:8790 --url https://slides.example.com --data /srv/pe
 | `--allowed-domains` | `PEITHO_ALLOWED_DOMAINS` | comma-separated email domains that may sign in (with one domain, Google only offers accounts of that domain) |
 | `--allowed-emails` | `PEITHO_ALLOWED_EMAILS` | extra addresses allowed whatever their domain (external reviewers) |
 | `--admins` | `PEITHO_ADMINS` | people who see and manage every deck |
-| | `PEITHO_SESSION_KEY` | key that signs session cookies (32 bytes or more); by default a random key kept in `<data>/auth/session.key` |
+| | `PEITHO_SESSION_KEY` | key that signs session cookies (32 bytes or more); by default a random key kept in `<data>/auth/session.key` (or in the database) |
 
 Without `--allowed-domains` or `--allowed-emails`, any account of the provider can sign in: fine for an internal Keycloak, not for Google. Peitho refuses to listen on a non-loopback address without sign-in unless you pass `--insecure-no-auth`. Put it behind HTTPS (a reverse proxy or a load balancer): session cookies are marked `Secure` when the public URL is `https`.
 
@@ -74,4 +74,4 @@ Under the hood, `/mcp` answers `401` with a link to its [protected resource meta
 
 ## Storage
 
-`<data>/auth/session.key` signs the cookies and `<data>/auth/tokens.json` keeps the registered OAuth clients and the SHA-256 of every token (never the tokens themselves). Delete a line of `tokens.json`, or the whole file, to revoke tokens.
+`<data>/auth/session.key` signs the cookies and `<data>/auth/tokens.json` keeps the registered OAuth clients and the SHA-256 of every token (never the tokens themselves). Delete a line of `tokens.json`, or the whole file, to revoke tokens. With PostgreSQL storage both live in the `peitho_blobs` table (keys `auth/session.key` and `auth/tokens.json`), so every instance shares them; delete the `auth/tokens.json` row to revoke every token.

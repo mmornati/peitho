@@ -1,5 +1,5 @@
 // Package store keeps published decks, their versions, review comments and
-// reviewer edits on the local file system.
+// reviewer edits, in a data folder (Open) or in PostgreSQL (OpenPostgres).
 //
 // Layout of the data folder:
 //
@@ -7,24 +7,22 @@
 //	decks/<id>/v<n>/index.html    built HTML of version n
 //	decks/<id>/v<n>/source.zip    source files of version n
 //	decks/<id>/review.json        comments and edits
+//	auth/...                      blobs of the auth package (tokens, keys)
 //
-// The store is safe for concurrent use by one process.
+// Both backends run the same logic below inside a transaction: the folder
+// backend serializes writes with a mutex (one process per folder), the
+// PostgreSQL one with an advisory lock (any number of server instances).
 package store
 
 import (
 	"archive/zip"
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path"
-	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -127,24 +125,41 @@ type review struct {
 	Edits       []Edit    `json:"edits"`
 }
 
-// Store is a file-system store.
+// Store is the deck store.
 type Store struct {
-	dir string
-	mu  sync.Mutex
+	b   backend
 	now func() time.Time
 }
 
-// Open opens (and creates) a store in dir.
-func Open(dir string) (*Store, error) {
-	if err := os.MkdirAll(filepath.Join(dir, "decks"), 0o750); err != nil {
-		return nil, err
-	}
-	return &Store{dir: dir, now: func() time.Time { return time.Now().UTC().Truncate(time.Second) }}, nil
+// backend is where the store keeps its data.
+type backend interface {
+	// update runs fn with exclusive write access.
+	update(fn func(tx) error) error
+	// view runs fn with read access.
+	view(fn func(tx) error) error
+	Close() error
 }
 
-func (s *Store) deckDir(id int) string {
-	return filepath.Join(s.dir, "decks", strconv.Itoa(id))
+// tx is the view of the data inside update or view.
+type tx interface {
+	deck(id int) (*Deck, error) // ErrNotFound when missing
+	putDeck(d *Deck) error
+	decks() ([]Deck, error)
+	nextDeckID() (int, error)
+	review(deckID int) (*review, error) // empty review when missing
+	putReview(deckID int, r *review) error
+	putVersion(deckID, n int, html, source []byte) error
+	versionFile(deckID, n int, name string) ([]byte, error)
+	blob(key string) ([]byte, error) // ErrNotFound when missing
+	putBlob(key string, data []byte) error
 }
+
+func newStore(b backend) *Store {
+	return &Store{b: b, now: func() time.Time { return time.Now().UTC().Truncate(time.Second) }}
+}
+
+// Close releases the backend (database connections).
+func (s *Store) Close() error { return s.b.Close() }
 
 // Publication is what a new version needs.
 type Publication struct {
@@ -161,117 +176,85 @@ type Publication struct {
 
 // Publish stores a new version. deckID 0 creates a new deck.
 func (s *Store) Publish(deckID int, p Publication) (*Deck, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	var d *Deck
-	if deckID == 0 {
-		id, err := s.nextDeckID()
-		if err != nil {
-			return nil, err
+	var out *Deck
+	err := s.b.update(func(t tx) error {
+		var d *Deck
+		if deckID == 0 {
+			id, err := t.nextDeckID()
+			if err != nil {
+				return err
+			}
+			d = &Deck{ID: id, CreatedAt: s.now(), Owner: p.Owner}
+		} else {
+			var err error
+			if d, err = t.deck(deckID); err != nil {
+				return err
+			}
 		}
-		d = &Deck{ID: id, CreatedAt: s.now(), Owner: p.Owner}
-	} else {
-		var err error
-		if d, err = s.readDeck(deckID); err != nil {
-			return nil, err
+		n := d.Latest() + 1
+		if err := t.putVersion(d.ID, n, p.HTML, p.Source); err != nil {
+			return err
 		}
-	}
-	n := d.Latest() + 1
-	vdir := filepath.Join(s.deckDir(d.ID), "v"+strconv.Itoa(n))
-	if err := os.MkdirAll(vdir, 0o750); err != nil {
-		return nil, err
-	}
-	if err := writeAtomic(filepath.Join(vdir, "index.html"), p.HTML); err != nil {
-		return nil, err
-	}
-	if err := writeAtomic(filepath.Join(vdir, "source.zip"), p.Source); err != nil {
-		return nil, err
-	}
-	d.Title, d.Theme, d.Entry = p.Title, p.Theme, p.Entry
-	d.UpdatedAt = s.now()
-	d.Versions = append(d.Versions, Version{Number: n, CreatedAt: s.now(), Author: p.Author, Message: p.Message, Slides: p.Slides})
-	if err := s.writeJSON(filepath.Join(s.deckDir(d.ID), "deck.json"), d); err != nil {
-		return nil, err
-	}
-	return d, nil
-}
-
-func (s *Store) nextDeckID() (int, error) {
-	entries, err := os.ReadDir(filepath.Join(s.dir, "decks"))
-	if err != nil {
-		return 0, err
-	}
-	maxID := 0
-	for _, e := range entries {
-		if n, err := strconv.Atoi(e.Name()); err == nil && n > maxID {
-			maxID = n
+		d.Title, d.Theme, d.Entry = p.Title, p.Theme, p.Entry
+		d.UpdatedAt = s.now()
+		d.Versions = append(d.Versions, Version{Number: n, CreatedAt: s.now(), Author: p.Author, Message: p.Message, Slides: p.Slides})
+		if err := t.putDeck(d); err != nil {
+			return err
 		}
-	}
-	return maxID + 1, nil
+		out = d
+		return nil
+	})
+	return out, err
 }
 
 // SetSharing replaces the members and link access of a deck.
 func (s *Store) SetSharing(id int, members map[string]string, linkAccess string) (*Deck, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	d, err := s.readDeck(id)
-	if err != nil {
-		return nil, err
-	}
-	d.Members, d.LinkAccess = members, linkAccess
-	if len(d.Members) == 0 {
-		d.Members = nil
-	}
-	if err := s.writeJSON(filepath.Join(s.deckDir(d.ID), "deck.json"), d); err != nil {
-		return nil, err
-	}
-	return d, nil
+	var out *Deck
+	err := s.b.update(func(t tx) error {
+		d, err := t.deck(id)
+		if err != nil {
+			return err
+		}
+		d.Members, d.LinkAccess = members, linkAccess
+		if len(d.Members) == 0 {
+			d.Members = nil
+		}
+		out = d
+		return t.putDeck(d)
+	})
+	return out, err
 }
 
 // Deck returns a deck by id.
 func (s *Store) Deck(id int) (*Deck, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.readDeck(id)
-}
-
-func (s *Store) readDeck(id int) (*Deck, error) {
-	var d Deck
-	if err := readJSON(filepath.Join(s.deckDir(id), "deck.json"), &d); err != nil {
-		return nil, err
-	}
-	return &d, nil
+	var out *Deck
+	err := s.b.view(func(t tx) error {
+		var err error
+		out, err = t.deck(id)
+		return err
+	})
+	return out, err
 }
 
 // Decks lists all decks, most recently updated first.
 func (s *Store) Decks() ([]Deck, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	entries, err := os.ReadDir(filepath.Join(s.dir, "decks"))
-	if err != nil {
-		return nil, err
-	}
-	out := []Deck{}
-	for _, e := range entries {
-		id, err := strconv.Atoi(e.Name())
-		if err != nil {
-			continue
-		}
-		d, err := s.readDeck(id)
-		if err != nil {
-			continue
-		}
-		out = append(out, *d)
+	var out []Deck
+	err := s.b.view(func(t tx) error {
+		var err error
+		out, err = t.decks()
+		return err
+	})
+	if out == nil {
+		out = []Deck{}
 	}
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].UpdatedAt.After(out[j].UpdatedAt) || (out[i].UpdatedAt.Equal(out[j].UpdatedAt) && out[i].ID > out[j].ID)
 	})
-	return out, nil
+	return out, err
 }
 
 // resolveVersion maps 0 to the latest version and checks that n exists.
-func (s *Store) resolveVersion(d *Deck, n int) (int, error) {
+func resolveVersion(d *Deck, n int) (int, error) {
 	if n == 0 {
 		n = d.Latest()
 	}
@@ -294,17 +277,19 @@ func (s *Store) Source(id, version int) ([]byte, int, error) {
 }
 
 func (s *Store) versionFile(id, version int, name string) ([]byte, int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	d, err := s.readDeck(id)
-	if err != nil {
-		return nil, 0, err
-	}
-	n, err := s.resolveVersion(d, version)
-	if err != nil {
-		return nil, 0, err
-	}
-	b, err := os.ReadFile(filepath.Join(s.deckDir(id), "v"+strconv.Itoa(n), name)) //nolint:gosec // path built from validated ints
+	var b []byte
+	var n int
+	err := s.b.view(func(t tx) error {
+		d, err := t.deck(id)
+		if err != nil {
+			return err
+		}
+		if n, err = resolveVersion(d, version); err != nil {
+			return err
+		}
+		b, err = t.versionFile(id, n, name)
+		return err
+	})
 	return b, n, err
 }
 
@@ -325,7 +310,7 @@ func (s *Store) AddComment(deckID int, c Comment) (*Comment, error) {
 	}
 	var out Comment
 	err := s.updateReview(deckID, func(d *Deck, r *review) error {
-		n, err := s.resolveVersion(d, c.Version)
+		n, err := resolveVersion(d, c.Version)
 		if err != nil {
 			return err
 		}
@@ -395,7 +380,7 @@ func (s *Store) updateComment(deckID, commentID int, fn func(*Comment, *Deck) er
 
 // Comments lists the comments of a deck; status "" returns all.
 func (s *Store) Comments(deckID int, status string) ([]Comment, error) {
-	r, err := s.readReviewLocked(deckID)
+	r, err := s.viewReview(deckID)
 	if err != nil {
 		return nil, err
 	}
@@ -418,7 +403,7 @@ func (s *Store) AddEdit(deckID int, e Edit) (*Edit, error) {
 	}
 	var out Edit
 	err := s.updateReview(deckID, func(d *Deck, r *review) error {
-		n, err := s.resolveVersion(d, e.Version)
+		n, err := resolveVersion(d, e.Version)
 		if err != nil {
 			return err
 		}
@@ -461,7 +446,7 @@ func (s *Store) SetEditStatus(deckID, editID int, status, note string) (*Edit, e
 
 // Edits lists the edits of a deck; status "" returns all.
 func (s *Store) Edits(deckID int, status string) ([]Edit, error) {
-	r, err := s.readReviewLocked(deckID)
+	r, err := s.viewReview(deckID)
 	if err != nil {
 		return nil, err
 	}
@@ -474,66 +459,76 @@ func (s *Store) Edits(deckID int, status string) ([]Edit, error) {
 	return out, nil
 }
 
-func (s *Store) readReviewLocked(deckID int) (*review, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, err := s.readDeck(deckID); err != nil {
-		return nil, err
-	}
-	return s.readReview(deckID)
-}
-
-func (s *Store) readReview(deckID int) (*review, error) {
-	r := &review{}
-	err := readJSON(filepath.Join(s.deckDir(deckID), "review.json"), r)
-	if errors.Is(err, ErrNotFound) {
-		return r, nil
-	}
+func (s *Store) viewReview(deckID int) (*review, error) {
+	var r *review
+	err := s.b.view(func(t tx) error {
+		if _, err := t.deck(deckID); err != nil {
+			return err
+		}
+		var err error
+		r, err = t.review(deckID)
+		return err
+	})
 	return r, err
 }
 
 func (s *Store) updateReview(deckID int, fn func(*Deck, *review) error) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	d, err := s.readDeck(deckID)
-	if err != nil {
-		return err
-	}
-	r, err := s.readReview(deckID)
-	if err != nil {
-		return err
-	}
-	if err := fn(d, r); err != nil {
-		return err
-	}
-	return s.writeJSON(filepath.Join(s.deckDir(deckID), "review.json"), r)
+	return s.b.update(func(t tx) error {
+		d, err := t.deck(deckID)
+		if err != nil {
+			return err
+		}
+		r, err := t.review(deckID)
+		if err != nil {
+			return err
+		}
+		if err := fn(d, r); err != nil {
+			return err
+		}
+		return t.putReview(deckID, r)
+	})
 }
 
-func (s *Store) writeJSON(p string, v any) error {
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
+// Blob returns a small document kept for another package (the auth package
+// keeps its tokens and keys here). Keys are paths such as "auth/tokens.json".
+func (s *Store) Blob(key string) ([]byte, error) {
+	if err := checkBlobKey(key); err != nil {
+		return nil, err
 	}
-	return writeAtomic(p, b)
+	var out []byte
+	err := s.b.view(func(t tx) error {
+		var err error
+		out, err = t.blob(key)
+		return err
+	})
+	return out, err
 }
 
-func readJSON(p string, v any) error {
-	b, err := os.ReadFile(p) //nolint:gosec // paths are built by the store
-	if errors.Is(err, os.ErrNotExist) {
-		return ErrNotFound
-	}
-	if err != nil {
+// UpdateBlob replaces a blob with fn(old) atomically; old is nil when the
+// blob does not exist yet.
+func (s *Store) UpdateBlob(key string, fn func(old []byte) ([]byte, error)) error {
+	if err := checkBlobKey(key); err != nil {
 		return err
 	}
-	return json.Unmarshal(b, v)
+	return s.b.update(func(t tx) error {
+		old, err := t.blob(key)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+		data, err := fn(old)
+		if err != nil {
+			return err
+		}
+		return t.putBlob(key, data)
+	})
 }
 
-func writeAtomic(p string, data []byte) error {
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
+func checkBlobKey(key string) error {
+	c, err := CleanPath(key)
+	if err != nil || c != key || !strings.HasPrefix(key, "auth/") || strings.Contains(key, "..") {
+		return fmt.Errorf("invalid blob key %q", key)
 	}
-	return os.Rename(tmp, p)
+	return nil
 }
 
 func orAnonymous(s string) string {

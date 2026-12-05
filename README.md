@@ -80,7 +80,7 @@ Reviewers open the deck, press **C**, click any element and comment on it or fix
 
 To try the whole loop, publish the French demo deck in [`examples/demo`](examples/demo/slides.md): `cd examples/demo && peitho publish`.
 
-To share decks with your team, turn on SSO (Google Workspace, Entra ID, Okta, Keycloak...): people sign in, each deck has an owner, editors, commenters and viewers, `peitho login` connects the CLI, and MCP clients sign in with the same SSO through OAuth. See [docs/auth.md](docs/auth.md).
+To share decks with your team, turn on SSO (Google Workspace, Entra ID, Okta, Keycloak...): people sign in, each deck has an owner, editors, commenters and viewers, `peitho login` connects the CLI, and MCP clients sign in with the same SSO through OAuth. See [docs/auth.md](docs/auth.md). To deploy it, use the Docker image or the Compose example with HTTPS: [docs/deploy.md](docs/deploy.md).
 
 ## Working with coding agents
 
@@ -101,6 +101,7 @@ To share decks with your team, turn on SSO (Google Workspace, Entra ID, Okta, Ke
 | `peitho serve [--addr] [--data] [--url]` | run the review server and the MCP server |
 | `peitho publish <deck.md> [--server] [--deck ID\|--new] [-m MSG]` | publish a new version |
 | `peitho login [--server URL]` / `peitho logout` | connect the CLI to a server with sign-in |
+| `peitho health [--addr HOST:PORT]` | check that a server answers (Docker health check) |
 | `peitho pull <deck-id> [--server] [-o DIR]` | download a deck's source |
 
 ## Development

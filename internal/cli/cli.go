@@ -74,6 +74,8 @@ func Run(args []string, stdout, stderr io.Writer, version string) int {
 		err = cmdPublish(args[1:], stdout)
 	case "pull":
 		err = cmdPull(args[1:], stdout)
+	case "health":
+		err = cmdHealth(args[1:], stdout)
 	case "login":
 		err = cmdLogin(args[1:], stdout)
 	case "logout":

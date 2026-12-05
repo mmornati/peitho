@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -111,5 +112,25 @@ func TestPublishErrors(t *testing.T) {
 	}
 	if code, _, _ := run("serve", "extra"); code != 2 {
 		t.Fatal("serve accepted a positional argument")
+	}
+}
+
+func TestHealth(t *testing.T) {
+	ts, _ := testServer(t)
+	addr := strings.TrimPrefix(ts.URL, "http://")
+	var out bytes.Buffer
+	if err := cmdHealth([]string{"--addr", addr}, &out); err != nil || strings.TrimSpace(out.String()) != "ok" {
+		t.Fatalf("health: %v %q", err, out.String())
+	}
+	if err := cmdHealth([]string{"--addr", "127.0.0.1:1"}, &out); err == nil {
+		t.Fatal("a closed port is healthy")
+	}
+}
+
+func TestServeRefusesPublicAddressWithoutSignIn(t *testing.T) {
+	var out, errOut bytes.Buffer
+	err := cmdServe([]string{"--addr", "0.0.0.0:0", "--data", t.TempDir()}, &out, &errOut)
+	if err == nil || !strings.Contains(err.Error(), "without sign-in") {
+		t.Fatalf("got %v", err)
 	}
 }

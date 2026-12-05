@@ -67,8 +67,8 @@ func serverURL(flagValue, linked string) string {
 
 func cmdServe(args []string, stdout, stderr io.Writer) error {
 	fs := newFlags("serve")
-	addr := fs.String("addr", "127.0.0.1:8790", "listen address")
-	data := fs.String("data", "peitho-data", "data folder")
+	addr := fs.String("addr", envOr("PEITHO_ADDR", "127.0.0.1:8790"), "listen address")
+	data := fs.String("data", envOr("PEITHO_DATA", "peitho-data"), "data folder")
 	public := fs.String("url", env("PEITHO_URL"), "public base URL used in links and sign-in redirects (default: http://<addr>)")
 	issuer := fs.String("oidc-issuer", env("PEITHO_OIDC_ISSUER"), "OpenID Connect issuer: turns on sign-in (e.g. https://accounts.google.com)")
 	clientID := fs.String("oidc-client-id", env("PEITHO_OIDC_CLIENT_ID"), "OIDC client id")
@@ -76,7 +76,7 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 	domains := fs.String("allowed-domains", env("PEITHO_ALLOWED_DOMAINS"), "comma-separated email domains allowed to sign in")
 	emails := fs.String("allowed-emails", env("PEITHO_ALLOWED_EMAILS"), "comma-separated emails allowed to sign in, whatever their domain")
 	admins := fs.String("admins", env("PEITHO_ADMINS"), "comma-separated emails of administrators (see and manage every deck)")
-	insecure := fs.Bool("insecure-no-auth", false, "allow a non-loopback address without sign-in")
+	insecure := fs.Bool("insecure-no-auth", os.Getenv("PEITHO_INSECURE_NO_AUTH") == "1", "allow a non-loopback address without sign-in")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return usageError(err.Error())
@@ -170,6 +170,40 @@ type publishResponse struct {
 }
 
 func env(name string) string { return os.Getenv(name) }
+
+func envOr(name, def string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return def
+}
+
+// cmdHealth checks a running server (used by the Docker HEALTHCHECK).
+func cmdHealth(args []string, stdout io.Writer) error {
+	fs := newFlags("health")
+	addr := fs.String("addr", envOr("PEITHO_ADDR", "127.0.0.1:8790"), "address of the server")
+	if _, err := parse(fs, args); err != nil {
+		return usageError(err.Error())
+	}
+	host, port, err := net.SplitHostPort(*addr)
+	if err != nil {
+		return err
+	}
+	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
+		host = "127.0.0.1"
+	}
+	client := &http.Client{Timeout: 4 * time.Second}
+	resp, err := client.Get("http://" + net.JoinHostPort(host, port) + "/healthz")
+	if err != nil {
+		return err
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("unhealthy: %s", resp.Status)
+	}
+	fmt.Fprintln(stdout, "ok")
+	return nil
+}
 
 func splitList(s string) []string {
 	var out []string

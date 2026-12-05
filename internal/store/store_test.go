@@ -1,6 +1,8 @@
 package store
 
 import (
+	"archive/zip"
+	"bytes"
 	"errors"
 	"testing"
 )
@@ -160,5 +162,16 @@ func TestZipRoundTrip(t *testing.T) {
 	}
 	if _, err := Unzip([]byte("not a zip")); err == nil {
 		t.Error("garbage accepted")
+	}
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	if _, err := zw.Create("../evil.md"); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Unzip(buf.Bytes()); err == nil {
+		t.Error("zip slip entry accepted")
 	}
 }

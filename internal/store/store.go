@@ -532,6 +532,11 @@ func Unzip(z []byte) (map[string][]byte, error) {
 		if f.FileInfo().IsDir() {
 			continue
 		}
+		// Stricter than CleanPath: no ".." anywhere in an entry name, even
+		// inside a file name, so no entry can ever point outside the deck.
+		if strings.Contains(f.Name, "..") {
+			return nil, fmt.Errorf("unsafe path %q", f.Name)
+		}
 		name, err := CleanPath(f.Name)
 		if err != nil {
 			return nil, err

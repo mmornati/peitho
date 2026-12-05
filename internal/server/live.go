@@ -17,7 +17,7 @@ import (
 // liveEvents streams what happens on a deck, and who is there, as
 // Server-Sent Events: presence, comment, reply, status, edit and version.
 func (s *Server) liveEvents(w http.ResponseWriter, r *http.Request) {
-	d, _, ok := s.deckFor(w, r, access.Viewer, false)
+	d, u, ok := s.deckFor(w, r, access.Viewer, false)
 	if !ok {
 		return
 	}
@@ -36,7 +36,7 @@ func (s *Server) liveEvents(w http.ResponseWriter, r *http.Request) {
 	if _, err := fmt.Fprint(w, "retry: 3000\n\n"); err != nil || rc.Flush() != nil {
 		return
 	}
-	ping := time.NewTicker(20 * time.Second)
+	ping := time.NewTicker(livePing)
 	defer ping.Stop()
 	for {
 		var err error
@@ -50,6 +50,10 @@ func (s *Server) liveEvents(w http.ResponseWriter, r *http.Request) {
 			// Data is JSON (one line) and the type one of ours: nothing to escape.
 			_, err = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", m.Type, m.Data)
 		case <-ping.C:
+			// Access may have been taken away since the stream started.
+			if !s.stillViewer(u, d.ID) {
+				return
+			}
 			_, err = fmt.Fprint(w, ": ping\n\n")
 		}
 		if err != nil || rc.Flush() != nil {
@@ -57,6 +61,9 @@ func (s *Server) liveEvents(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 }
+
+// livePing is how often a live stream is kept alive, and access checked again.
+var livePing = 20 * time.Second
 
 var tabID = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
 
@@ -99,4 +106,17 @@ func (s *Server) presence(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"id": public})
+}
+
+// stillViewer tells whether u may still see a deck: the deck was not
+// unshared, and the account is still allowed on the server.
+func (s *Server) stillViewer(u *access.User, deckID int) bool {
+	if s.auth == nil || u == nil {
+		return true
+	}
+	if !s.auth.Allowed(u.Email) {
+		return false
+	}
+	d, err := s.svc.Store.Deck(deckID)
+	return err == nil && access.RoleOf(u, d) >= access.Viewer
 }

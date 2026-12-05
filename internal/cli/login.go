@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -173,15 +174,41 @@ func cmdLogout(args []string, stdout io.Writer) error {
 	}
 	base := serverURL(*srvFlag, readLink(".").Server)
 	creds := readCredentials()
-	if _, ok := creds[base]; !ok {
+	tok, ok := creds[base]
+	if !ok {
 		fmt.Fprintf(stdout, "Not signed in to %s\n", base)
 		return nil
 	}
+	revoked := revokeToken(base, tok) == nil
 	delete(creds, base)
 	if err := writeCredentials(creds); err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "Signed out of %s (the token stays valid on the server until it expires)\n", base)
+	if revoked {
+		fmt.Fprintf(stdout, "Signed out of %s\n", base)
+	} else {
+		fmt.Fprintf(stdout, "Signed out of %s (the server could not be reached: the token stays valid there until it expires)\n", base)
+	}
+	return nil
+}
+
+// revokeToken asks the server to forget a token (RFC 7009).
+func revokeToken(base, token string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/oauth/revoke", strings.NewReader(url.Values{"token": {token}}.Encode()))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := http.DefaultClient.Do(req) //nolint:gosec // G704: the server the user signed in to
+	if err != nil {
+		return err
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("revoke: %s", resp.Status)
+	}
 	return nil
 }
 

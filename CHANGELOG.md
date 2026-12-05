@@ -2,6 +2,19 @@
 
 All notable changes to Peitho. The project follows [semantic versioning](https://semver.org/); what stays compatible within 1.x is listed under [Stability](https://mmornati.github.io/peitho/docs/#stability).
 
+## Unreleased
+
+### Security
+
+- A signed-in account removed from `--allowed-domains` or `--allowed-emails` now loses access on its next request: browser sessions, CLI tokens and MCP access tokens were still accepted until they expired.
+- A live review stream ends (within 20 seconds) when the deck is unshared or the account is no longer allowed.
+- `peitho logout` revokes its token on the server; OAuth clients can revoke theirs at `/oauth/revoke` (RFC 7009, advertised in the server metadata).
+- A deck that does not exist and a deck you cannot see now give exactly the same `404` answer, on the API, the pages and MCP.
+
+### Added
+
+- Tests that call every route and every MCP tool as every role (none, viewer, commenter, editor, owner, admin, signed out).
+
 ## 1.0.0
 
 The first stable release. Everything below, from 0.1 on, plus what came after 0.3.0:

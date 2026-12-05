@@ -189,12 +189,14 @@ func (a *Auth) userFromRequest(r *http.Request) *access.User {
 			return nil
 		}
 		t, err := a.tokens.lookup(strings.TrimSpace(raw), KindCLI, KindAccess)
-		if err != nil {
+		if err != nil || !a.allowed(t.Email) {
 			return nil
 		}
 		return a.user(t.Email, t.Name)
 	}
-	if s := a.readSession(r); s != nil {
+	// Sessions and tokens outlive a change of --allowed-domains or
+	// --allowed-emails: the account is checked again on every request.
+	if s := a.readSession(r); s != nil && a.allowed(s.Email) {
 		return a.user(s.Email, s.Name)
 	}
 	return nil
@@ -212,6 +214,10 @@ func (a *Auth) user(email, name string) *access.User {
 }
 
 // allowed tells whether a verified email may sign in.
+// Allowed tells whether an account may still use the server (it may have
+// been removed from the allowed domains or emails since it signed in).
+func (a *Auth) Allowed(email string) bool { return a.allowed(email) }
+
 func (a *Auth) allowed(email string) bool {
 	if len(a.cfg.AllowedDomains) == 0 && len(a.cfg.AllowedEmails) == 0 {
 		return true

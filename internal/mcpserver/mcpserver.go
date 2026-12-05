@@ -462,6 +462,10 @@ func (s *Server) check(req *mcp.CallToolRequest, deckID int, minRole access.Role
 		return nil, err
 	}
 	d, err := s.svc.Store.Deck(deckID)
+	if errors.Is(err, store.ErrNotFound) {
+		// Same answer as for a deck the caller cannot see.
+		return nil, fmt.Errorf("deck %d: %w", deckID, store.ErrNotFound)
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -47,6 +47,31 @@ func (a *Auth) oauthRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /oauth/authorize", a.authorize)
 	m.HandleFunc("POST /oauth/authorize", a.approve)
 	m.HandleFunc("POST /oauth/token", a.token)
+	m.HandleFunc("POST /oauth/revoke", a.revoke)
+}
+
+// revoke implements token revocation (RFC 7009) for every kind of token:
+// a CLI token (peitho logout), or an OAuth access or refresh token, which
+// also revokes the rest of its refresh family. Holding the token is the
+// proof; the answer is 200 whether the token was known or not.
+func (a *Auth) revoke(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	if err := r.ParseForm(); err != nil {
+		oauthError(w, http.StatusBadRequest, "invalid_request", "bad form")
+		return
+	}
+	raw := r.PostForm.Get("token")
+	if t, err := a.tokens.lookup(raw, KindCLI, KindAccess, KindRefresh); err == nil {
+		h := t.Hash
+		err = a.tokens.revoke(func(x Token) bool { return x.Hash == h || (t.Family != "" && x.Family == t.Family) })
+		if err != nil {
+			oauthError(w, http.StatusServiceUnavailable, "temporarily_unavailable", "try again")
+			return
+		}
+		a.log.Info("token revoked", "email", t.Email, "kind", t.Kind)
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
 }
 
 func (a *Auth) serverMetadata(w http.ResponseWriter, _ *http.Request) {
@@ -56,6 +81,7 @@ func (a *Auth) serverMetadata(w http.ResponseWriter, _ *http.Request) {
 		"authorization_endpoint":                a.base + "/oauth/authorize",
 		"token_endpoint":                        a.base + "/oauth/token",
 		"registration_endpoint":                 a.base + "/oauth/register",
+		"revocation_endpoint":                   a.base + "/oauth/revoke",
 		"response_types_supported":              []string{"code"},
 		"grant_types_supported":                 []string{"authorization_code", "refresh_token"},
 		"code_challenge_methods_supported":      []string{"S256"},
@@ -304,7 +330,7 @@ func (a *Auth) issuePair(w http.ResponseWriter, base Token) {
 func (a *Auth) TokenVerifier() auth.TokenVerifier {
 	return func(_ context.Context, raw string, _ *http.Request) (*auth.TokenInfo, error) {
 		t, err := a.tokens.lookup(raw, KindAccess, KindCLI)
-		if err != nil {
+		if err != nil || !a.allowed(t.Email) {
 			return nil, auth.ErrInvalidToken
 		}
 		return &auth.TokenInfo{UserID: t.Email, Expiration: t.ExpiresAt, Scopes: []string{"decks"},

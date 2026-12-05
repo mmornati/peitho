@@ -23,6 +23,9 @@ type Provider struct {
 	Issuer      string // set by the caller once the listener is known
 	ClientID    string
 	DefaultUser string
+	// RedirectURIs are the registered callback URLs of the client. Like a
+	// real provider, /authorize only redirects to one of them, exactly.
+	RedirectURIs []string
 
 	key   *rsa.PrivateKey
 	mu    sync.Mutex
@@ -67,7 +70,12 @@ func (p *Provider) Handler() http.Handler {
 		p.mu.Lock()
 		p.codes[code] = grant{email, q.Get("nonce")}
 		p.mu.Unlock()
-		to, err := url.Parse(q.Get("redirect_uri"))
+		registered, ok := p.registered(q.Get("redirect_uri"))
+		if !ok {
+			http.Error(w, "redirect_uri is not registered for this client", http.StatusBadRequest)
+			return
+		}
+		to, err := url.Parse(registered)
 		if err != nil {
 			http.Error(w, "bad redirect", http.StatusBadRequest)
 			return
@@ -76,7 +84,7 @@ func (p *Provider) Handler() http.Handler {
 		v.Set("code", code)
 		v.Set("state", q.Get("state"))
 		to.RawQuery = v.Encode()
-		http.Redirect(w, r, to.String(), http.StatusFound) //nolint:gosec // G710: test-only provider
+		http.Redirect(w, r, to.String(), http.StatusFound)
 	})
 	m.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
@@ -97,6 +105,16 @@ func (p *Provider) Handler() http.Handler {
 		writeJSON(w, map[string]any{"access_token": random(), "token_type": "Bearer", "expires_in": 3600, "id_token": idt})
 	})
 	return m
+}
+
+// registered returns the registered redirect URI equal to uri.
+func (p *Provider) registered(uri string) (string, bool) {
+	for _, r := range p.RedirectURIs {
+		if r == uri {
+			return r, true
+		}
+	}
+	return "", false
 }
 
 func (p *Provider) idToken(g grant) (string, error) {

@@ -41,6 +41,8 @@ Everyone looking at a deck sees the others, like in Google Slides: their initial
 
 The widget follows `GET /api/decks/<id>/live`, a stream of [Server-Sent Events](https://developer.mozilla.org/docs/Web/API/Server-sent_events) (`presence`, `comment`, `reply`, `status`, `edit`, `version`), and tells the server where it is with `POST /api/decks/<id>/presence`. Both need the viewer role, like the deck itself. If the stream is cut (a proxy that does not allow it, a laptop waking up), the widget reconnects and keeps polling every few seconds meanwhile, so nothing is lost.
 
+![Two reviewers on the demo deck: their initials next to Review, Sophie Laurent on the same slide (outlined), Karim Benali on slide 8](assets/live.jpg)
+
 Presence lives in the memory of the server. With several instances behind a load balancer (PostgreSQL storage), people only see those on the same instance: turn on sticky sessions if you want everyone together. Comments still reach everyone through polling. Behind nginx, the stream works as is (`X-Accel-Buffering: no`); with another proxy, make sure it does not buffer `text/event-stream` responses.
 
 ### See what changed between versions
@@ -49,6 +51,7 @@ From version 2 on, the deck view has a **Changes** button, and the dashboard a *
 
 - **Slides**: the old and the new version of a slide side by side, as they are rendered. Added elements are outlined in blue (dashed), changed ones in ochre, and on the old side what was removed or rewritten in terracotta. The slide list shows which slides changed, were added, removed or moved; *Only changed* hides the others.
   Switch to **Overlay** to lay the new rendering over the old one, pixel on pixel: in *Difference* mode identical pixels turn black and everything that changed lights up, whatever caused it (text, layout, theme, colors, fonts, CSS, images); *Fade* and *Swipe* go from one version to the other with a slider. When the theme or the styles changed, which the text diff cannot see, the header says *Look changed · overlay* and opens it.
+  ![Overlay in Swipe mode: version 2 of a slide in the Fresco theme on the left, version 3 in Nyx on the right, with the Look changed chip in the header](assets/overlay.jpg)
 - **Text**: a word diff of every changed element, slide by slide.
 - **Markdown**: the line diff of the source, like `git diff`. Click a hunk to open its slide.
 

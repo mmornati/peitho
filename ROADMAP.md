@@ -21,7 +21,7 @@ Peitho is built in small, usable steps. Each version is useful on its own.
 - [x] `peitho publish` / `peitho pull`, `.peitho.json` link between a folder and a deck
 - [x] MCP server (Streamable HTTP): `get_feedback`, `get_deck`, `get_slide`, `reply_comment`, `resolve_comment`, `set_edit_status`, `publish_deck`... and a `fix_deck` prompt
 
-## v0.3: sharing beyond one machine
+## v0.3: sharing beyond one machine (done)
 
 - [x] Sign-in with OIDC (Google Workspace, Entra ID, Okta, Keycloak...), allowed domains and admins
 - [x] Sign-in with SAML 2.0 (ADFS, Entra ID, Okta, Shibboleth...), as an alternative to OIDC
@@ -35,7 +35,14 @@ Peitho is built in small, usable steps. Each version is useful on its own.
 - [x] Email notifications: one digest per person (owner and editors for comments, the thread for replies, members for versions)
 - [x] Diff between versions: slides side by side with the changes outlined, word diff, Markdown diff, linked feedback (`/d/<id>/diff`, `peitho diff`, MCP `get_diff`, link in version notifications)
 
-## Later
+## v1.0: stable (done)
+
+Everything above, plus:
 
 - [x] Visual diff of rendered slides: overlay (difference, fade, swipe) and detection of theme and style changes
 - [x] Slidev-compatible input: per-slide frontmatter, notes, layouts mapped, `peitho convert`
+- [x] Stability promise for 1.x: deck format, `data-sid` ids, CLI, HTTP API, MCP tools and storage stay compatible
+
+## Next
+
+Ideas are welcome in [issues](https://github.com/mmornati/peitho/issues). New feedback channels (chat apps beyond webhooks, issue trackers) are not planned for now.

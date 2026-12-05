@@ -93,12 +93,12 @@ test('video: plays from the poster, captions follow, seeking and shortcuts work'
 });
 
 test('video: ?t= starts at that time, and the embed mode hides the page chrome', async ({ page }) => {
-  await page.goto(base + '/video/?embed=1&t=94');
+  await page.goto(base + '/video/?embed=1&t=114');
   await page.waitForFunction(() => (window as any).peithoVideo);
   await expect(page.locator('body > header')).toHaveCount(0);
-  await expect(page.locator('[data-poster] small')).toContainText('1:34');
+  await expect(page.locator('[data-poster] small')).toContainText('1:54');
   await expect(page.locator('[data-scene="notify"]')).toHaveClass(/on/);
   await page.locator('[data-poster]').click();
   await page.waitForTimeout(1000);
-  await expect(page.locator('[data-time]')).toContainText(/^1:3[4-6] /);
+  await expect(page.locator('[data-time]')).toContainText(/^1:5[4-6] /);
 });

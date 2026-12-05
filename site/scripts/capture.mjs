@@ -5,7 +5,7 @@
 //   node site/scripts/capture.mjs /tmp/peitho
 //
 // Writes site/assets/shots/*.jpg and site/assets/shots/loop.json, and the
-// diff screenshot of the docs (docs/assets/diff.jpg).
+// diff and overlay screenshots of the docs (docs/assets/diff.jpg, live.jpg, overlay.jpg).
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, copyFileSync } from 'node:fs';
@@ -117,6 +117,27 @@ await page.keyboard.press('c');
 await page.waitForTimeout(500);
 await shot('review-edit');
 
+// Reviewing together: Sophie is on the same slide as Marco, Karim on another.
+const others = [];
+for (const [name, hash] of [['Sophie Laurent', '#/5'], ['Karim Benali', '#/8']]) {
+  const c = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await c.addInitScript((n) => localStorage.setItem('peitho.reviewer', n), name);
+  const p = await c.newPage();
+  await p.goto(`${base}/d/1${hash}`);
+  await p.locator('body[data-pt-ready="true"]').waitFor();
+  others.push(p);
+}
+await open('#/5');
+await page.keyboard.press('c');
+await page.locator('[data-prv="people"] .prv-person').nth(1).waitFor();
+await page.waitForTimeout(500);
+await shot('review-live');
+copyFileSync(join(out, 'review-live.jpg'), join(root, 'docs', 'assets', 'live.jpg'));
+for (const p of others) {
+  await p.goto('about:blank');
+  await p.context().close();
+}
+
 // 3. "Fix deck 1": the agent works through MCP, like Claude Code would.
 let session = '';
 let rpcId = 0;
@@ -202,6 +223,20 @@ if (hooks.length !== expected.length || hooks.some((h, i) => norm(h) !== norm(ex
   throw new Error('webhook events differ from the scenario:\n' + hooks.map(norm).join('\n'));
 }
 writeFileSync(join(out, 'loop.json'), JSON.stringify({ hooks: expected }, null, 2) + '\n');
+
+// 6. The overlay: v1 → v2 in difference mode, then a theme change (v3, Nyx)
+// with the swipe.
+const overlay = async (url, name) => {
+  await page.goto(url);
+  await page.frameLocator('iframe[data-side=to]').locator('.pt-slide.is-active').waitFor();
+  await page.frameLocator('iframe[data-side=from]').locator('.pt-slide.is-active').waitFor();
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: join(out, name + '.jpg'), type: 'jpeg', quality: 82, clip: { x: 0, y: 0, width: 1440, height: 760 } });
+};
+await overlay(base + '/d/1/diff?from=1&to=2&slide=chiffre&view=overlay&blend=difference', 'diff-difference');
+await tool('publish_deck', { deck: 1, markdown: v2.replace(/^theme: .*$/m, 'theme: nyx'), message: 'Try the dark theme', author: 'Marco' });
+await overlay(base + '/d/1/diff?from=2&to=3&slide=rhetorique&view=overlay&blend=swipe', 'diff-overlay');
+copyFileSync(join(out, 'diff-overlay.jpg'), join(root, 'docs', 'assets', 'overlay.jpg'));
 
 await browser.close();
 server.kill();

@@ -1,5 +1,5 @@
 {
-  "duration": 121.522,
+  "duration": 145.192,
   "scenes": [
     {
       "id": "hook",
@@ -19,52 +19,57 @@
     {
       "id": "write",
       "start": 26.099,
-      "end": 36.616
+      "end": 38.812
     },
     {
       "id": "publish",
-      "start": 37.216,
-      "end": 43.018
+      "start": 39.412,
+      "end": 45.214
     },
     {
       "id": "review",
-      "start": 43.618,
-      "end": 57.131
+      "start": 45.814,
+      "end": 59.327
+    },
+    {
+      "id": "together",
+      "start": 59.927,
+      "end": 69.187
     },
     {
       "id": "ask",
-      "start": 57.731,
-      "end": 65.41
+      "start": 69.787,
+      "end": 77.466
     },
     {
       "id": "fix",
-      "start": 66.01,
-      "end": 72.357
+      "start": 78.066,
+      "end": 84.412
     },
     {
       "id": "live",
-      "start": 72.957,
-      "end": 79.87
+      "start": 85.013,
+      "end": 91.925
     },
     {
       "id": "compare",
-      "start": 80.47,
-      "end": 92.339
+      "start": 92.525,
+      "end": 109.859
     },
     {
       "id": "notify",
-      "start": 92.939,
-      "end": 98.398
+      "start": 110.459,
+      "end": 118.116
     },
     {
       "id": "team",
-      "start": 98.998,
-      "end": 111.664
+      "start": 118.716,
+      "end": 135.334
     },
     {
       "id": "outro",
-      "start": 112.264,
-      "end": 119.422
+      "start": 135.934,
+      "end": 143.092
     }
   ]
 }

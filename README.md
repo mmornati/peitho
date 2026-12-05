@@ -10,9 +10,18 @@ Peitho turns a Markdown file into a **single, self-contained HTML presentation**
 
 > Peitho is the Greek goddess of persuasion and eloquence, which is what a good deck is for.
 
-**Status:** early development, v0.3. The format, the CLI, the themes, the review server, the MCP server, SSO sign-in and roles, notifications, diffs between versions, Docker and PostgreSQL work today; see the [roadmap](ROADMAP.md).
+**Status:** v1.0, stable. The deck format, the `data-sid` ids, the CLI, the HTTP API and the MCP tools stay compatible across 1.x ([what that covers](https://mmornati.github.io/peitho/docs/#stability)). See the [changelog](CHANGELOG.md) and the [roadmap](ROADMAP.md).
 
-**Website:** [mmornati.github.io/peitho](https://mmornati.github.io/peitho/), with a [two-minute video](https://mmornati.github.io/peitho/video/) and the [documentation](https://mmornati.github.io/peitho/docs/).
+What you get:
+
+- **Write**: Markdown (or Slidev) in, one self-contained HTML file out, three themes and your own brand.
+- **Review**: comments and text edits on any element of the deployed deck, live presence like in Google Slides.
+- **Fix**: your coding agent reads the feedback over MCP, fixes the source, publishes the next version and answers every thread.
+- **Compare**: every version kept, side by side, word and Markdown diffs, and a pixel overlay for theme and style changes.
+- **Notify**: Slack or Google Chat webhooks, and email digests.
+- **Run it for a team**: SSO with OpenID Connect or SAML 2.0, roles per deck, Docker, files or PostgreSQL.
+
+**Website:** [mmornati.github.io/peitho](https://mmornati.github.io/peitho/), with a [short video](https://mmornati.github.io/peitho/video/) and the [documentation](https://mmornati.github.io/peitho/docs/).
 
 ## Quick start
 

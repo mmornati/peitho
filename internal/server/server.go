@@ -572,7 +572,7 @@ func (s *Server) setSharing(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.log.Info("sharing changed", "deck", d.ID, "by", logSafe(emailOf(access.FromContext(r.Context()))), "members", len(members), "linkAccess", logSafe(link), "noChannels", out.NoChannels)
+	s.log.Info("sharing changed", "deck", d.ID, "by", logSafe(emailOf(access.FromContext(r.Context()))), "members", len(members))
 	writeJSON(w, http.StatusOK, sharing{Owner: out.Owner, Members: members, LinkAccess: out.LinkAccess, NoChannels: &out.NoChannels, Role: access.Owner.String()})
 }
 

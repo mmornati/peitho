@@ -304,10 +304,18 @@ func uniqueID(id string, index int, used map[string]int) string {
 		id = fmt.Sprintf("slide-%d", index+1)
 	}
 	used[id]++
-	if n := used[id]; n > 1 {
-		return fmt.Sprintf("%s-%d", id, n)
+	n := used[id]
+	if n == 1 {
+		return id
 	}
-	return id
+	// "intro-2" may already be taken, by a heading that reads "Intro 2":
+	// count on until the id is free.
+	for ; ; n++ {
+		if c := fmt.Sprintf("%s-%d", id, n); used[c] == 0 {
+			used[c]++
+			return c
+		}
+	}
 }
 
 var accentMap = map[rune]string{

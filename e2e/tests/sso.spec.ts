@@ -33,6 +33,17 @@ test('the owner sees who is signed in and shares the deck', async ({ page }) => 
   await page.locator('[data-prv="share-add"]').click();
   await expect(page.locator('[data-member="bob@example.com"] select')).toHaveValue('commenter');
   await expect(page.locator('[data-prv="share-status"]')).toHaveText('Saved.');
+  // Everyone signed in can be a commenter at most; the editor role goes to named people.
+  await expect(page.locator('[data-prv="link-access"] option[value="editor"]')).toHaveCount(0);
+  await expect(page.locator('[data-member="bob@example.com"] option[value="editor"]')).toHaveCount(1);
+  // Chat notifications can be turned off for a confidential deck, and back on.
+  const channels = page.locator('[data-prv="share-channels"]');
+  await expect(channels).toBeChecked();
+  await channels.uncheck();
+  await expect(page.locator('[data-prv="share-status"]')).toHaveText('Saved.');
+  await expect(page.locator('[data-prv="share-channels"]')).not.toBeChecked();
+  await page.locator('[data-prv="share-channels"]').check();
+  await expect(page.locator('[data-prv="share-channels"]')).toBeChecked();
 });
 
 test('a commenter comments under their own name', async ({ page }) => {

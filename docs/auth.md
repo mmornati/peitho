@@ -38,9 +38,17 @@ peitho serve --addr 0.0.0.0:8790 --url https://slides.example.com --data /srv/pe
 | `--allowed-domains` | `PEITHO_ALLOWED_DOMAINS` | comma-separated email domains that may sign in (with one domain, Google only offers accounts of that domain) |
 | `--allowed-emails` | `PEITHO_ALLOWED_EMAILS` | extra addresses allowed whatever their domain (external reviewers) |
 | `--admins` | `PEITHO_ADMINS` | people who see and manage every deck |
-| | `PEITHO_SESSION_KEY` | key that signs session cookies (32 bytes or more); by default a random key kept in `<data>/auth/session.key` (or in the database) |
+| | `PEITHO_SESSION_KEY` | key that signs session cookies (32 bytes or more): **required** on a non-loopback address, e.g. `openssl rand -base64 48` |
+| `--allow-any-account` | `PEITHO_ALLOW_ANY_ACCOUNT=1` | let any account of the provider sign in when `--allowed-domains` and `--allowed-emails` are empty |
+| `--insecure-stored-session-key` | `PEITHO_INSECURE_STORED_SESSION_KEY=1` | accept, on a non-loopback address, a session key generated and kept with the data |
 
-Without `--allowed-domains` or `--allowed-emails`, any account of the provider can sign in: fine for an internal Keycloak, not for Google. Peitho refuses to listen on a non-loopback address without sign-in unless you pass `--insecure-no-auth`. Put it behind HTTPS (a reverse proxy or a load balancer): session cookies are marked `Secure` when the public URL is `https`.
+Peitho refuses to start without `--allowed-domains`, `--allowed-emails` or `--admins`: with Google as the provider, any Gmail account could otherwise sign in. For an internal provider where every account is a colleague (Keycloak, an Okta or Entra tenant with an app assignment), pass `--allow-any-account`. With only `--admins`, only the admins can sign in.
+
+The session key signs the browser session cookies. Without `PEITHO_SESSION_KEY`, Peitho generates one and keeps it with the data (`<data>/auth/session.key` or the database); anyone who gets a backup or a database dump could then forge a session for any account, admins included. That is why a server listening on a non-loopback address refuses to start without it, unless you pass `--insecure-stored-session-key`. Changing the key signs everybody out.
+
+Every secret variable (`PEITHO_SESSION_KEY`, `PEITHO_OIDC_CLIENT_SECRET`, `PEITHO_GITHUB_CLIENT_SECRET`, `PEITHO_SMTP_PASSWORD`, `PEITHO_WEBHOOKS`, `PEITHO_WEBHOOK_SECRET`, `PEITHO_DATABASE_URL`) can also be read from a file: set `<NAME>_FILE` to its path (Docker and Kubernetes secrets).
+
+Peitho refuses to listen on a non-loopback address without sign-in unless you pass `--insecure-no-auth`. Put it behind HTTPS (a reverse proxy or a load balancer): session cookies are marked `Secure` when the public URL is `https`.
 
 ### SAML 2.0
 
@@ -110,7 +118,7 @@ Everybody has a GitHub account, so `--allowed-emails` or `--allowed-domains` is 
 | editor | + publish new versions, mark edits applied or rejected |
 | owner | + change sharing. The person who published the deck first. |
 
-The owner shares a deck from the review panel (**Share**): add people by email with a role, and optionally give a role to *everyone signed in* (everyone your domains allow). Admins have every right on every deck. Decks published before sign-in was turned on have no owner: everyone signed in can view them and admins manage them.
+The owner shares a deck from the review panel (**Share**): add people by email with a role, and optionally give a role to *everyone signed in* (everyone your domains allow): viewer or commenter. The editor role goes to named people only, since an editor publishes HTML and JavaScript that runs in every reader's browser; a deck shared with everyone as editor before 1.1 now gives them the commenter role. The list of members is shown to the deck's editors and owner only. The **Share** panel also turns the deck's chat notifications off, for confidential decks (see [notifications](review.md#notifications)). Admins have every right on every deck. Decks published before sign-in was turned on have no owner: everyone signed in can view them and admins manage them.
 
 Comments, replies and versions carry the name of the signed-in person: the name typed in the widget is only used without sign-in.
 
@@ -122,7 +130,7 @@ What someone without the right role gets, in the browser, the API and MCP alike:
 
 Removing someone from `--allowed-domains` or `--allowed-emails` (or from the deck's sharing) takes effect on their next request: their browser session, CLI token and MCP tokens stop working, and a live review stream they had open ends within 20 seconds.
 
-A deck runs its own JavaScript in reviewers' browsers, with their rights on the server: give the editor role (and *everyone signed in* as editor) only to people you trust.
+A deck runs its own JavaScript in reviewers' browsers, with their rights on the server: give the editor role only to people you trust. Every page is served with `Referrer-Policy: same-origin` and may only be framed by Peitho itself.
 
 ## 4. CLI
 

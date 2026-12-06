@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/mmornati/peitho/internal/access"
 	"github.com/mmornati/peitho/internal/notify"
 	"github.com/mmornati/peitho/internal/store"
 )
@@ -116,5 +117,47 @@ func TestDiffTellsWhenStylesChanged(t *testing.T) {
 		if c.from == 2 && d.SummaryText != "no text change, but the look changed (theme or styles)" {
 			t.Errorf("theme only: %q", d.SummaryText)
 		}
+	}
+}
+
+func TestEmailsOnlyGoToPeopleWhoCanOpenTheDeck(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got recorder
+	left := "gone@example.com" // left the company: no longer allowed
+	s := &Service{Store: st, Notify: &got, Users: func(email string) *access.User {
+		if email == left {
+			return nil
+		}
+		return &access.User{Email: email}
+	}}
+	files := map[string][]byte{"slides.md": []byte("---\ntitle: Q3\n---\n\n# Hello\n")}
+	res, err := s.Publish(PublishRequest{Files: files, Author: "Ann", Owner: "ann@example.com", By: "ann@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := res.Deck.ID
+	c, err := s.AddComment(id, store.Comment{Version: 1, Body: "Typo", Author: "Bob", By: "bob@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Reply(id, c.ID, store.Reply{Author: "Gone", Body: "Agreed", By: left}); err != nil {
+		t.Fatal(err)
+	}
+	// Bob was removed from the deck, the other one left the company.
+	if _, err := st.SetSharing(id, map[string]string{left: "editor"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SetNoChannels(id, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Reply(id, c.ID, store.Reply{Author: "Ann", Body: "Fixed", By: "ann@example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	last := got[len(got)-1]
+	if last.Kind != notify.KindReply || len(last.Recipients) != 0 || !last.NoChannels {
+		t.Errorf("reply event = %+v, want no recipients and NoChannels", last)
 	}
 }

@@ -119,7 +119,9 @@ PEITHO_WEBHOOKS=https://hooks.slack.com/services/T000/B000/XXXX peitho serve
 - **Slack** (`hooks.slack.com`, an [incoming webhook](https://api.slack.com/messaging/webhooks)) and **Google Chat** (`chat.googleapis.com`, a [space webhook](https://developers.google.com/workspace/chat/quickstart/webhooks)) get a one-line message with a link to the deck, and the start of the comment. A new version also says what changed ("3 slides changed: cover, chiffre, fin") with a link to the diff.
 - **Any other URL** gets the event as JSON: `kind` (`comment`, `reply`, `status`, `version`), `deckId`, `deckTitle`, `url`, `version`, `commentId`, `slide`, `author`, `agent`, `body`, `status`, `time`, and for versions `changes` and `diffUrl`. With `PEITHO_WEBHOOK_SECRET` set, each request carries `X-Peitho-Signature: sha256=<hex HMAC-SHA256 of the body>`. Use it to plug in Teams workflows, email relays or your own bot.
 
-Every event goes to every webhook. Delivery is in the background, with three attempts; failures are logged without the URL.
+With sign-in on, webhooks carry **no deck content** by default: only the kind of event, the deck number, the comment number and the links (`--webhook-content minimal`). Titles, authors and comment text could otherwise reach a chat service and people in the channel who cannot open the deck. Set `--webhook-content full` (or `PEITHO_WEBHOOK_CONTENT=full`) to send everything; without sign-in, that is the default.
+
+Every event goes to every webhook, except the events of decks whose owner turned off *Post comments and versions to the team's chat channels* in the **Share** panel (`"noChannels": true` in `PUT /api/decks/<id>/sharing`): use it for confidential decks. Emails to the people of the deck still go out. Delivery is in the background, with three attempts; failures are logged without the URL.
 
 ### Emails
 

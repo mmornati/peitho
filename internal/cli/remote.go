@@ -91,7 +91,10 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 	smtpURL := fs.String("smtp", "", "SMTP server for email notifications: smtp://user@host:587 or smtps://user@host:465 (prefer $PEITHO_SMTP_URL; password in $PEITHO_SMTP_PASSWORD)")
 	emailFrom := fs.String("email-from", env("PEITHO_EMAIL_FROM"), "sender of email notifications (\"Peitho <peitho@example.com>\")")
 	emailDigest := fs.Duration("email-digest", durationEnv("PEITHO_EMAIL_DIGEST", 2*time.Minute), "how long events are gathered into one email per person")
+	webhookContent := fs.String("webhook-content", env("PEITHO_WEBHOOK_CONTENT"), "what webhooks carry: full (titles, comment text, changes) or minimal (kind of event and link); default: minimal with sign-in, full without")
 	insecure := fs.Bool("insecure-no-auth", os.Getenv("PEITHO_INSECURE_NO_AUTH") == "1", "allow a non-loopback address without sign-in")
+	anyAccount := fs.Bool("allow-any-account", os.Getenv("PEITHO_ALLOW_ANY_ACCOUNT") == "1", "let any account of the identity provider sign in when --allowed-domains and --allowed-emails are empty (internal providers only)")
+	storedKey := fs.Bool("insecure-stored-session-key", os.Getenv("PEITHO_INSECURE_STORED_SESSION_KEY") == "1", "on a non-loopback address, accept a session key kept with the data instead of $PEITHO_SESSION_KEY")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return usageError(err.Error())
@@ -99,9 +102,14 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 	if len(pos) != 0 {
 		return usageError("serve takes no positional arguments")
 	}
+	secrets, err := readSecrets("PEITHO_DATABASE_URL", "PEITHO_SESSION_KEY", "PEITHO_OIDC_CLIENT_SECRET", "PEITHO_GITHUB_CLIENT_SECRET",
+		"PEITHO_SMTP_PASSWORD", "PEITHO_WEBHOOKS", "PEITHO_WEBHOOK_SECRET")
+	if err != nil {
+		return usageError(err.Error())
+	}
 	dsn := *database
 	if dsn == "" {
-		dsn = os.Getenv("PEITHO_DATABASE_URL")
+		dsn = secrets["PEITHO_DATABASE_URL"]
 	}
 	var st *store.Store
 	if dsn != "" {
@@ -132,15 +140,33 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 		_ = ln.Close()
 		return usageError("refusing to listen on " + ln.Addr().String() + " without sign-in: set --oidc-issuer, --saml-metadata or --github-client-id (see docs/auth.md), or pass --insecure-no-auth")
 	}
+	if exposed && sso && secrets["PEITHO_SESSION_KEY"] == "" && !*storedKey {
+		// Kept with the data, the key would let anyone holding a backup or a
+		// database dump sign session cookies for any account.
+		_ = ln.Close()
+		return usageError("refusing to listen on " + ln.Addr().String() + " without $PEITHO_SESSION_KEY (or $PEITHO_SESSION_KEY_FILE): set a random secret of 32 bytes or more, e.g. openssl rand -base64 48 (see docs/auth.md), or pass --insecure-stored-session-key")
+	}
+	content := *webhookContent
+	switch content {
+	case "":
+		content = notify.ContentFull
+		if sso {
+			content = notify.ContentMinimal
+		}
+	case notify.ContentFull, notify.ContentMinimal:
+	default:
+		_ = ln.Close()
+		return usageError("--webhook-content must be full or minimal")
+	}
 
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
 	svc := &review.Service{Store: st}
 	hooks := *webhooks
 	if hooks == "" {
-		hooks = os.Getenv("PEITHO_WEBHOOKS")
+		hooks = secrets["PEITHO_WEBHOOKS"]
 	}
 	if urls := splitList(hooks); len(urls) > 0 {
-		wh, err := notify.NewWebhooks(notify.Options{BaseURL: base, URLs: urls, Secret: os.Getenv("PEITHO_WEBHOOK_SECRET"), Log: logger})
+		wh, err := notify.NewWebhooks(notify.Options{BaseURL: base, URLs: urls, Secret: secrets["PEITHO_WEBHOOK_SECRET"], Content: content, Log: logger})
 		if err != nil {
 			_ = ln.Close()
 			return usageError(err.Error())
@@ -165,7 +191,7 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 			from = "Peitho <peitho@" + hostOf(base) + ">"
 		}
 		em, err := notify.NewEmails(notify.EmailOptions{
-			BaseURL: base, SMTP: smtpServer, Password: os.Getenv("PEITHO_SMTP_PASSWORD"), From: from, Digest: *emailDigest, Log: logger,
+			BaseURL: base, SMTP: smtpServer, Password: secrets["PEITHO_SMTP_PASSWORD"], From: from, Digest: *emailDigest, Log: logger,
 		})
 		if err != nil {
 			_ = ln.Close()
@@ -185,18 +211,18 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 	if sso {
 		secret := *clientSecret
 		if secret == "" {
-			secret = os.Getenv("PEITHO_OIDC_CLIENT_SECRET")
+			secret = secrets["PEITHO_OIDC_CLIENT_SECRET"]
 		}
 		ghSec := *ghSecret
 		if ghSec == "" {
-			ghSec = os.Getenv("PEITHO_GITHUB_CLIENT_SECRET")
+			ghSec = secrets["PEITHO_GITHUB_CLIENT_SECRET"]
 		}
 		a, err = auth.New(context.Background(), auth.Config{
 			GitHubClientID: *ghID, GitHubClientSecret: ghSec, GitHubURL: *ghURL, GitHubAPIURL: *ghAPI,
 			BaseURL: base, Issuer: *issuer, ClientID: *clientID, ClientSecret: secret,
 			SAMLMetadata: *samlMeta, SAMLEntityID: *samlEntity, SAMLCert: *samlCert, SAMLKey: *samlKey,
-			AllowedDomains: splitList(*domains), AllowedEmails: splitList(*emails), Admins: splitList(*admins),
-			Blobs: st, SessionKey: []byte(os.Getenv("PEITHO_SESSION_KEY")), Log: logger,
+			AllowedDomains: splitList(*domains), AllowedEmails: splitList(*emails), Admins: splitList(*admins), AllowAnyAccount: *anyAccount,
+			Blobs: st, SessionKey: []byte(secrets["PEITHO_SESSION_KEY"]), Log: logger,
 		})
 		if err != nil {
 			_ = ln.Close()
@@ -206,10 +232,14 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 	var users func(*mcpauth.TokenInfo) *access.User
 	if a != nil {
 		users = a.UserFromTokenInfo
+		// Emails go only to people who may still use the server.
+		svc.Users = a.User
 	}
 	mcpSrv := mcpserver.New(svc, base, render.Version, users)
 	srv := server.New(svc, logger, mcpSrv.Handler(exposed), a)
-	httpSrv := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	// Request bodies get their own deadline in the server (live streams
+	// stay open), hence no ReadTimeout here.
+	httpSrv := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 
 	fmt.Fprintf(stdout, "Peitho review server on %s\n", base)
 	fmt.Fprintf(stdout, "  decks:      %s/\n", base)
@@ -265,6 +295,24 @@ type publishResponse struct {
 }
 
 func env(name string) string { return os.Getenv(name) }
+
+// readSecrets reads each secret from its variable, or from the file named by
+// <variable>_FILE (Docker and Kubernetes secrets), without its final newline.
+func readSecrets(names ...string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, n := range names {
+		v := os.Getenv(n)
+		if f := os.Getenv(n + "_FILE"); v == "" && f != "" {
+			b, err := os.ReadFile(f) //nolint:gosec // G304: a path chosen by the administrator
+			if err != nil {
+				return nil, fmt.Errorf("$%s_FILE: %w", n, err)
+			}
+			v = strings.TrimRight(string(b), "\r\n")
+		}
+		out[n] = v
+	}
+	return out, nil
+}
 
 func envOr(name, def string) string {
 	if v := os.Getenv(name); v != "" {

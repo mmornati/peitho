@@ -121,7 +121,7 @@ func TestOpenRedirectIsBlocked(t *testing.T) {
 }
 
 func TestForgedSessionIsIgnored(t *testing.T) {
-	e := newEnv(t, Config{})
+	e := newEnv(t, Config{AllowAnyAccount: true})
 	other := signer{key: []byte(strings.Repeat("k", 32))}
 	v, _ := other.encode(session{Email: "alice@example.com", Expires: 1 << 40})
 	req, _ := http.NewRequest("GET", e.srv.URL+"/whoami", nil)
@@ -139,7 +139,7 @@ func noRedirect(c *http.Client) *http.Client {
 }
 
 func TestCLILogin(t *testing.T) {
-	e := newEnv(t, Config{})
+	e := newEnv(t, Config{AllowAnyAccount: true})
 	state := strings.Repeat("s", 20)
 	consentURL := "/auth/cli?port=45678&state=" + state
 	// Not signed in: the consent page sends the browser through sign-in and back.
@@ -173,7 +173,7 @@ func TestCLILogin(t *testing.T) {
 }
 
 func TestMCPOAuthFlow(t *testing.T) {
-	e := newEnv(t, Config{})
+	e := newEnv(t, Config{AllowAnyAccount: true})
 	// Metadata.
 	res, _ := http.Get(e.srv.URL + "/.well-known/oauth-protected-resource/mcp")
 	var prm map[string]any
@@ -280,4 +280,25 @@ func newBlobs(t *testing.T) BlobStore {
 		t.Fatal(err)
 	}
 	return st
+}
+
+func TestAllowedListIsRequired(t *testing.T) {
+	_, err := New(context.Background(), Config{BaseURL: "http://x", Issuer: "http://idp", ClientID: "c", Blobs: newBlobs(t)})
+	if err == nil || !strings.Contains(err.Error(), "--allow-any-account") {
+		t.Fatalf("no allowed list: err = %v, want a refusal naming --allow-any-account", err)
+	}
+	only := newEnv(t, Config{Admins: []string{"boss@example.com"}}).a
+	if !only.Allowed("boss@example.com") || only.Allowed("someone@gmail.com") {
+		t.Error("with only --admins, only the admins may sign in")
+	}
+	anyone := newEnv(t, Config{AllowAnyAccount: true}).a
+	if !anyone.Allowed("someone@gmail.com") || anyone.Allowed("") {
+		t.Error("--allow-any-account: any address but the empty one should be allowed")
+	}
+	if u := anyone.User("someone@gmail.com"); u == nil || u.Email != "someone@gmail.com" {
+		t.Errorf("User = %+v", u)
+	}
+	if u := only.User("someone@gmail.com"); u != nil {
+		t.Errorf("User of a refused account = %+v, want nil", u)
+	}
 }

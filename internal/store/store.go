@@ -54,6 +54,9 @@ type Deck struct {
 	Members map[string]string `json:"members,omitempty"`
 	// LinkAccess is the role of every signed-in user ("" = members only).
 	LinkAccess string `json:"linkAccess,omitempty"`
+	// NoChannels keeps the events of the deck out of the webhooks (Slack,
+	// Google Chat): for confidential decks.
+	NoChannels bool `json:"noChannels,omitempty"`
 }
 
 // Latest returns the latest version number.
@@ -113,6 +116,7 @@ type Edit struct {
 	Before         string    `json:"before"`
 	After          string    `json:"after"`
 	Author         string    `json:"author"`
+	By             string    `json:"by,omitempty"` // email of the signed-in author, when authentication is on
 	CreatedAt      time.Time `json:"createdAt"`
 	Status         string    `json:"status"`
 	AppliedVersion int       `json:"appliedVersion,omitempty"`
@@ -220,6 +224,21 @@ func (s *Store) SetSharing(id int, members map[string]string, linkAccess string)
 		if len(d.Members) == 0 {
 			d.Members = nil
 		}
+		out = d
+		return t.putDeck(d)
+	})
+	return out, err
+}
+
+// SetNoChannels turns the webhook notifications of a deck off (true) or on.
+func (s *Store) SetNoChannels(id int, off bool) (*Deck, error) {
+	var out *Deck
+	err := s.b.update(func(t tx) error {
+		d, err := t.deck(id)
+		if err != nil {
+			return err
+		}
+		d.NoChannels = off
 		out = d
 		return t.putDeck(d)
 	})

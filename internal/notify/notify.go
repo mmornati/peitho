@@ -52,7 +52,21 @@ type Event struct {
 	// Recipients are the emails of the people concerned (never the one who
 	// acted), for personal notifications such as emails.
 	Recipients []string `json:"-"`
+	// NoChannels keeps the event out of webhooks: the owner of the deck
+	// turned channel notifications off (emails and live streams still get it).
+	NoChannels bool `json:"-"`
 }
+
+// What webhooks carry.
+const (
+	// ContentFull sends deck titles, authors, comment text and the summary
+	// of changes.
+	ContentFull = "full"
+	// ContentMinimal sends only the kind of event, the deck number and links:
+	// nothing of the deck reaches the chat service or the people in the
+	// channel who cannot open it.
+	ContentMinimal = "minimal"
+)
 
 // Multi sends every event to several notifiers.
 type Multi []Notifier
@@ -86,6 +100,7 @@ type Webhooks struct {
 	base    string
 	targets []target
 	secret  []byte
+	minimal bool
 	client  *http.Client
 	log     *slog.Logger
 	queue   chan Event
@@ -98,6 +113,7 @@ type Options struct {
 	BaseURL string   // public URL of the server, for links
 	URLs    []string // webhook URLs; the format is guessed from the host
 	Secret  string   // signs JSON payloads (X-Peitho-Signature)
+	Content string   // ContentFull (default) or ContentMinimal
 	Client  *http.Client
 	Log     *slog.Logger
 }
@@ -105,7 +121,7 @@ type Options struct {
 // NewWebhooks checks the URLs and starts the sender. Call Close to flush.
 func NewWebhooks(o Options) (*Webhooks, error) {
 	w := &Webhooks{
-		base: strings.TrimRight(o.BaseURL, "/"), secret: []byte(o.Secret),
+		base: strings.TrimRight(o.BaseURL, "/"), secret: []byte(o.Secret), minimal: o.Content == ContentMinimal,
 		client: o.Client, log: o.Log, queue: make(chan Event, 256), retry: 2 * time.Second,
 	}
 	if w.client == nil {
@@ -149,6 +165,12 @@ func redact(raw string) string {
 
 // Notify queues an event; it drops it if the queue is full.
 func (w *Webhooks) Notify(e Event) {
+	if e.NoChannels {
+		return
+	}
+	if w.minimal {
+		e = Minimal(e)
+	}
 	if e.URL == "" && e.DeckID > 0 {
 		e.URL = w.base + "/d/" + strconv.Itoa(e.DeckID)
 	}
@@ -246,13 +268,29 @@ func payload(format string, e Event) ([]byte, error) {
 	}
 }
 
+// Minimal strips an event down to what says that something happened and
+// where: no title, author, slide, text or summary of changes.
+func Minimal(e Event) Event {
+	return Event{
+		Kind: e.Kind, DeckID: e.DeckID, URL: e.URL, Version: e.Version, CommentID: e.CommentID,
+		Status: e.Status, DiffURL: e.DiffURL, Time: e.Time, Agent: e.Agent,
+	}
+}
+
 // Text is the one-message summary of an event, in Slack/Google Chat markup.
 func Text(e Event) string {
 	who := esc(e.Author)
+	if who == "" {
+		who = "Someone"
+	}
 	if e.Agent {
 		who += " (agent)"
 	}
-	deck := "<" + e.URL + "|" + esc(e.DeckTitle) + ">"
+	title := e.DeckTitle
+	if title == "" {
+		title = "deck " + strconv.Itoa(e.DeckID)
+	}
+	deck := "<" + e.URL + "|" + esc(title) + ">"
 	on := ""
 	if e.Slide != "" {
 		on = " on slide " + esc(e.Slide)

@@ -258,8 +258,7 @@ func (s *Server) viewDeck(w http.ResponseWriter, r *http.Request) {
 	cfg, _ := json.Marshal(map[string]any{
 		"deck": id, "version": n, "latest": d.Latest(), "title": d.Title,
 		"api": fmt.Sprintf("/api/decks/%d", id), "base": fmt.Sprintf("/d/%d", id),
-		"frame": fmt.Sprintf("/d/%d/frame?v=%d", id, n),
-		"auth":  s.auth != nil, "user": u, "role": access.RoleOf(u, d).String(),
+		"auth": s.auth != nil, "user": u, "role": access.RoleOf(u, d).String(),
 	})
 	nonce := newNonce()
 	// The config goes in last, so that nothing in it (a deck title) can be

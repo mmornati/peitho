@@ -88,7 +88,7 @@ func TestPublishViewAndReview(t *testing.T) {
 	page, _ := http.Get(ts.URL + "/d/1")
 	html, _ := io.ReadAll(page.Body)
 	_ = page.Body.Close()
-	if !bytes.Contains(html, []byte(`id="peitho-review">{"api":"/api/decks/1"`)) || !bytes.Contains(html, []byte("prv-panel")) || !bytes.Contains(html, []byte(`"frame":"/d/1/frame?v=2"`)) {
+	if !bytes.Contains(html, []byte(`id="peitho-review">{"api":"/api/decks/1"`)) || !bytes.Contains(html, []byte("prv-panel")) || !bytes.Contains(html, []byte(`"version":2`)) {
 		t.Fatalf("review page: %s", html)
 	}
 	// The review page holds the widget and a sandboxed frame, not the deck.
@@ -114,7 +114,7 @@ func TestPublishViewAndReview(t *testing.T) {
 	old, _ := http.Get(ts.URL + "/d/1/v/1")
 	oldHTML, _ := io.ReadAll(old.Body)
 	_ = old.Body.Close()
-	if !bytes.Contains(oldHTML, []byte(`"version":1`)) || !bytes.Contains(oldHTML, []byte(`/d/1/frame?v=1`)) {
+	if !bytes.Contains(oldHTML, []byte(`"version":1`)) {
 		t.Error("old version not served")
 	}
 

@@ -72,7 +72,9 @@
     if (/^\d+$/.test(startSlide)) return state.slides[parseInt(startSlide, 10) - 1] || "";
     return state.slides.indexOf(startSlide) >= 0 ? startSlide : "";
   }
-  frame.src = cfg.frame;
+  // Built from numbers only, so that nothing read from the page can turn the
+  // frame address into something else.
+  frame.src = "/d/" + (Number(cfg.deck) | 0) + "/frame?v=" + (Number(cfg.version) | 0);
   frame.addEventListener("load", function () { frame.focus(); });
 
   // ---- toolbar

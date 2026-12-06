@@ -243,7 +243,7 @@ func (s *Store) EncryptExisting() (int, error) {
 				files[v.Number] = [2][]byte{h, src}
 			}
 			for num, f := range files {
-				if err := st.tx.deleteVersion(d.ID, num); err != nil {
+				if err := st.deleteVersion(d.ID, num); err != nil {
 					return err
 				}
 				if err := st.putVersion(d.ID, num, f[0], f[1]); err != nil {

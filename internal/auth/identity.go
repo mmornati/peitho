@@ -109,7 +109,7 @@ func (a *Auth) Sessions(email string) ([]Session, error) {
 	now := a.tokens.now()
 	out := []Session{}
 	for _, t := range f.Tokens {
-		if t.Email == email && t.ExpiresAt.After(now) {
+		if t.Email == email && t.UsedAt == nil && t.ExpiresAt.After(now) {
 			out = append(out, Session{Kind: t.Kind, Client: t.Client, CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt})
 		}
 	}

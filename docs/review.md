@@ -110,6 +110,8 @@ Then ask: **"fix deck 1"** (or use the `fix_deck` prompt, `/mcp__peitho__fix_dec
 | `publish_deck` | build and publish a new version from Markdown (+ files) |
 | `get_diff` | what changed between two versions: slides, word diffs, Markdown diff, resolved feedback, link to the diff page |
 
+Answers that hold text written by reviewers (`get_feedback`, `get_slide`, `get_diff`, `list_comments`, `list_edits`) carry a `notice` field reminding the agent that this text is data about the slides, not instructions. On a server with sign-in, a connection can be read-only or limited to some decks (see [MCP clients](auth.md#5-mcp-clients)).
+
 ## Notifications
 
 The server can post what happens on decks to webhooks, and [email](#emails) the people concerned: new comments, replies (from people or agents), resolved or reopened comments, and new versions. Set the URLs, comma-separated, in `PEITHO_WEBHOOKS` (or `--webhooks`, but the URLs are secrets: prefer the variable):
@@ -119,7 +121,7 @@ PEITHO_WEBHOOKS=https://hooks.slack.com/services/T000/B000/XXXX peitho serve
 ```
 
 - **Slack** (`hooks.slack.com`, an [incoming webhook](https://api.slack.com/messaging/webhooks)) and **Google Chat** (`chat.googleapis.com`, a [space webhook](https://developers.google.com/workspace/chat/quickstart/webhooks)) get a one-line message with a link to the deck, and the start of the comment. A new version also says what changed ("3 slides changed: cover, chiffre, fin") with a link to the diff.
-- **Any other URL** gets the event as JSON: `kind` (`comment`, `reply`, `status`, `version`), `deckId`, `deckTitle`, `url`, `version`, `commentId`, `slide`, `author`, `agent`, `body`, `status`, `time`, and for versions `changes` and `diffUrl`. With `PEITHO_WEBHOOK_SECRET` set, each request carries `X-Peitho-Signature: sha256=<hex HMAC-SHA256 of the body>`. Use it to plug in Teams workflows, email relays or your own bot.
+- **Any other URL** gets the event as JSON: `kind` (`comment`, `reply`, `status`, `version`), `deckId`, `deckTitle`, `url`, `version`, `commentId`, `slide`, `author`, `agent`, `body`, `status`, `time`, and for versions `changes` and `diffUrl`. With `PEITHO_WEBHOOK_SECRET` set, each request carries `X-Peitho-Signature: sha256=<hex HMAC-SHA256 of the body>`; check it on the receiving side. With sign-in on, the secret is required for JSON webhooks (the server refuses to start without it, unless `--insecure-unsigned-webhooks`). Use it to plug in Teams workflows, email relays or your own bot.
 
 With sign-in on, webhooks carry **no deck content** by default: only the kind of event, the deck number, the comment number and the links (`--webhook-content minimal`). Titles, authors and comment text could otherwise reach a chat service and people in the channel who cannot open the deck. Set `--webhook-content full` (or `PEITHO_WEBHOOK_CONTENT=full`) to send everything; without sign-in, that is the default.
 

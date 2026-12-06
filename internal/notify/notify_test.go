@@ -183,3 +183,22 @@ func TestMinimalWebhooksAndQuietDecks(t *testing.T) {
 		t.Errorf("minimal text = %q", got)
 	}
 }
+
+func TestJSONWebhooksMustBeSigned(t *testing.T) {
+	o := Options{URLs: []string{"https://hooks.slack.com/services/x", "https://receiver.example/peitho"}, RequireSignature: true}
+	if _, err := NewWebhooks(o); err == nil || !strings.Contains(err.Error(), "PEITHO_WEBHOOK_SECRET") || strings.Contains(err.Error(), "/peitho") {
+		t.Fatalf("unsigned JSON webhook: %v", err)
+	}
+	o.Secret = "s3cret"
+	w, err := NewWebhooks(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	// Slack and Google Chat check their own URLs: no secret needed.
+	w, err = NewWebhooks(Options{URLs: []string{"https://hooks.slack.com/services/x"}, RequireSignature: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+}

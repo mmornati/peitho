@@ -22,7 +22,7 @@ import (
 // authCode is a pending OAuth authorization code (kept in memory).
 type authCode struct {
 	Client, Redirect, Challenge, Resource string
-	Email, Name                           string
+	Email, Name, Scope                    string
 	Expires                               time.Time
 }
 
@@ -88,7 +88,7 @@ func (a *Auth) serverMetadata(w http.ResponseWriter, _ *http.Request) {
 		"grant_types_supported":                 []string{"authorization_code", "refresh_token"},
 		"code_challenge_methods_supported":      []string{"S256"},
 		"token_endpoint_auth_methods_supported": []string{"none"},
-		"scopes_supported":                      []string{"decks"},
+		"scopes_supported":                      []string{ScopeDecks, ScopeRead, ScopeWrite},
 	})
 }
 
@@ -149,6 +149,10 @@ func (a *Auth) register(w http.ResponseWriter, r *http.Request) {
 			oauthError(w, http.StatusBadRequest, "invalid_redirect_uri", "unsupported redirect uri: "+u)
 			return
 		}
+		if !clientAllowed(a.cfg.MCPClients, u) {
+			oauthError(w, http.StatusBadRequest, "invalid_redirect_uri", "this server does not accept this MCP client (see --mcp-clients): "+u)
+			return
+		}
 	}
 	if req.AuthMethod != "" && req.AuthMethod != "none" {
 		oauthError(w, http.StatusBadRequest, "invalid_client_metadata", "only public clients (token_endpoint_auth_method none) are supported")
@@ -188,6 +192,9 @@ func (a *Auth) parseAuthRequest(v url.Values) (*authRequest, string) {
 	if !ok {
 		return nil, "This application asked to return to an address it did not register."
 	}
+	if !clientAllowed(a.cfg.MCPClients, req.redirect) {
+		return nil, "This server does not accept this application. Ask your administrator."
+	}
 	if v.Get("response_type") != "code" || v.Get("code_challenge_method") != "S256" || len(req.challenge) < 43 {
 		return nil, "This application must use the authorization code flow with PKCE (S256)."
 	}
@@ -214,12 +221,20 @@ func (a *Auth) authorize(w http.ResponseWriter, r *http.Request) {
 	}
 	hidden := map[string]string{}
 	for k, vs := range r.URL.Query() {
-		hidden[k] = vs[0]
+		if k != "access" && k != "decks" {
+			hidden[k] = vs[0]
+		}
 	}
+	requested := parseScope(req.scope)
 	a.render(w, http.StatusOK, consent{
 		Title:   "Connect " + name + " to Peitho?",
-		Message: name + " will be able to read your decks and their review comments, reply to reviewers and publish new versions, as you.",
-		User:    u, Action: "/oauth/authorize", Hidden: hidden, Button: "Allow",
+		Message: "This application will act as you on the decks you choose below: read them and their review comments and, unless you pick read only, reply to reviewers and publish new versions.",
+		Facts: []string{
+			"After you allow it, your browser goes back to " + redirectTarget(req.redirect) + ". Only continue if that is the application you are connecting.",
+			"The name \"" + name + "\" was given by the application itself.",
+		},
+		User: u, Action: "/oauth/authorize", Hidden: hidden, Button: "Allow",
+		Scope: true, ReadOnly: requested != nil && requested.ReadOnly, Decks: deckList(requested),
 	})
 }
 
@@ -240,6 +255,7 @@ func (a *Auth) approve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "sign in first", http.StatusUnauthorized)
 		return
 	}
+	granted := narrowScope(parseScope(req.scope), r.PostForm)
 	code := randomString(32)
 	a.mu.Lock()
 	now := time.Now()
@@ -249,7 +265,7 @@ func (a *Auth) approve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	a.codes[code] = &authCode{Client: req.client.ID, Redirect: req.redirect, Challenge: req.challenge,
-		Resource: req.resource, Email: u.Email, Name: u.Name, Expires: now.Add(codeTTL)}
+		Resource: req.resource, Email: u.Email, Name: u.Name, Scope: scopeString(granted), Expires: now.Add(codeTTL)}
 	a.mu.Unlock()
 	to, _ := url.Parse(req.redirect)
 	q := to.Query()
@@ -260,7 +276,7 @@ func (a *Auth) approve(w http.ResponseWriter, r *http.Request) {
 	q.Set("iss", a.base)
 	to.RawQuery = q.Encode()
 	a.log.Info("mcp client authorized", "email", u.Email, "client", req.client.ID)
-	a.audit.Record(r.Context(), audit.Event{Action: audit.TokenIssued, Detail: "MCP client " + req.client.Name + " (" + req.client.ID + "), redirect " + req.redirect})
+	a.audit.Record(r.Context(), audit.Event{Action: audit.TokenIssued, Detail: "MCP client " + req.client.Name + " (" + req.client.ID + "), redirect " + req.redirect + ", scope " + scopeString(granted)})
 	http.Redirect(w, r, to.String(), http.StatusFound) //nolint:gosec // G710: a redirect URI registered by the client and checked by parseAuthRequest
 }
 
@@ -286,10 +302,20 @@ func (a *Auth) token(w http.ResponseWriter, r *http.Request) {
 			oauthError(w, http.StatusBadRequest, "invalid_grant", "PKCE verification failed")
 			return
 		}
-		a.issuePair(w, Token{Email: c.Email, Name: c.Name, Client: c.Client, Resource: c.Resource, Family: randomString(12)})
+		a.issuePair(w, Token{Email: c.Email, Name: c.Name, Client: c.Client, Resource: c.Resource, Scope: c.Scope, Family: randomString(12)})
 	case "refresh_token":
 		t, err := a.tokens.lookup(f.Get("refresh_token"), KindRefresh)
-		if err != nil || t.Client != f.Get("client_id") {
+		if err != nil {
+			if used := a.tokens.used(f.Get("refresh_token")); used != nil {
+				// A refresh token is used once. Seeing it again means a copy
+				// leaked: end the whole family, the thief's tokens and the
+				// client's (OAuth 2.1, refresh token reuse detection).
+				a.revokeFamily(r, used, "refresh token reused")
+			}
+			oauthError(w, http.StatusBadRequest, "invalid_grant", "invalid or expired refresh token")
+			return
+		}
+		if t.Client != f.Get("client_id") {
 			oauthError(w, http.StatusBadRequest, "invalid_grant", "invalid or expired refresh token")
 			return
 		}
@@ -298,12 +324,33 @@ func (a *Auth) token(w http.ResponseWriter, r *http.Request) {
 			oauthError(w, http.StatusBadRequest, "invalid_grant", "this account is no longer allowed")
 			return
 		}
-		// Rotation: the used refresh token is revoked.
-		_ = a.tokens.revoke(func(x Token) bool { return x.Hash == t.Hash })
-		a.issuePair(w, Token{Email: t.Email, Name: t.Name, Client: t.Client, Resource: t.Resource, Family: t.Family})
+		// Rotation: the refresh token is marked as used, and kept until it
+		// expires to catch its reuse.
+		first, err := a.tokens.use(t.Hash)
+		if err != nil {
+			oauthError(w, http.StatusServiceUnavailable, "temporarily_unavailable", "try again")
+			return
+		}
+		if !first {
+			a.revokeFamily(r, t, "refresh token reused")
+			oauthError(w, http.StatusBadRequest, "invalid_grant", "invalid or expired refresh token")
+			return
+		}
+		a.issuePair(w, Token{Email: t.Email, Name: t.Name, Client: t.Client, Resource: t.Resource, Scope: t.Scope, Family: t.Family})
 	default:
 		oauthError(w, http.StatusBadRequest, "unsupported_grant_type", "use authorization_code or refresh_token")
 	}
+}
+
+// revokeFamily revokes every token of a refresh family.
+func (a *Auth) revokeFamily(r *http.Request, t *Token, why string) {
+	family := t.Family
+	if family == "" {
+		return
+	}
+	_ = a.tokens.revoke(func(x Token) bool { return x.Family == family })
+	a.log.Warn("token family revoked", "email", t.Email, "client", t.Client, "reason", why)
+	a.audit.Record(r.Context(), audit.Event{Action: audit.TokenRevoked, Actor: t.Email, Outcome: audit.OutcomeDenied, Detail: why + ": every token of MCP client " + t.Client + " revoked"})
 }
 
 func (a *Auth) issuePair(w http.ResponseWriter, base Token) {
@@ -324,7 +371,7 @@ func (a *Auth) issuePair(w http.ResponseWriter, base Token) {
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"access_token": accessTok, "token_type": "Bearer", "expires_in": int(AccessTokenTTL.Seconds()),
-		"refresh_token": refresh, "scope": "decks",
+		"refresh_token": refresh, "scope": tokenScope(base),
 	})
 }
 
@@ -336,8 +383,8 @@ func (a *Auth) TokenVerifier() auth.TokenVerifier {
 		if err != nil || !a.allowed(t.Email) {
 			return nil, auth.ErrInvalidToken
 		}
-		return &auth.TokenInfo{UserID: t.Email, Expiration: t.ExpiresAt, Scopes: []string{"decks"},
-			Extra: map[string]any{"name": t.Name}}, nil
+		return &auth.TokenInfo{UserID: t.Email, Expiration: t.ExpiresAt, Scopes: strings.Fields(tokenScope(*t)),
+			Extra: map[string]any{"name": t.Name, "scope": t.Scope}}, nil
 	}
 }
 
@@ -349,7 +396,19 @@ func (a *Auth) UserFromTokenInfo(ti *auth.TokenInfo) *access.User {
 	name, _ := ti.Extra["name"].(string)
 	u := a.user(ti.UserID, name)
 	u.Via = "mcp"
+	if sc, _ := ti.Extra["scope"].(string); sc != "" {
+		u.Scope = parseScope(sc)
+	}
 	return u
+}
+
+// tokenScope is the scope of a token, "decks" for tokens issued before
+// scopes existed and for CLI tokens.
+func tokenScope(t Token) string {
+	if t.Scope == "" {
+		return ScopeDecks
+	}
+	return t.Scope
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

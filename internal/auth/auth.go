@@ -66,6 +66,11 @@ type Config struct {
 	CLITokenTTL time.Duration
 	// Audit records sign-ins, tokens and administrator actions (nil: none).
 	Audit *audit.Log
+	// MCPClients, when not empty, limits the MCP clients that may connect
+	// to those whose redirect URIs match: a host name (claude.ai, which
+	// also matches its subdomains), a scheme ending with ":" (vscode:) or
+	// "localhost" for native apps on the loopback interface.
+	MCPClients []string
 	// AllowAnyAccount lets any account of the identity provider sign in
 	// when AllowedDomains and AllowedEmails are empty. Without it, a server
 	// with no allowed list refuses to start: with a public provider such as
@@ -478,6 +483,14 @@ type consent struct {
 	Hidden         map[string]string
 	Button         string
 	Link           string
+	// Facts are shown as a list under the message.
+	Facts []string
+	// Code is a short code the person compares with the one their CLI shows.
+	Code string
+	// Scope shows the access choices of an MCP client.
+	Scope    bool
+	ReadOnly bool
+	Decks    string
 }
 
 func (a *Auth) render(w http.ResponseWriter, status int, c consent) {

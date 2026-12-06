@@ -23,15 +23,19 @@ var prefixes = map[string]string{KindCLI: "ptc_", KindAccess: "pta_", KindRefres
 
 // Token is a stored token. Only the SHA-256 of the raw value is kept.
 type Token struct {
-	Hash      string    `json:"hash,omitempty"`
-	Kind      string    `json:"kind"`
-	Email     string    `json:"email"`
-	Name      string    `json:"name,omitempty"`
-	Client    string    `json:"client,omitempty"` // OAuth client id, or a label for CLI tokens
-	Family    string    `json:"family,omitempty"` // refresh token rotation family
-	Resource  string    `json:"resource,omitempty"`
-	CreatedAt time.Time `json:"createdAt"`
-	ExpiresAt time.Time `json:"expiresAt"`
+	Hash     string `json:"hash,omitempty"`
+	Kind     string `json:"kind"`
+	Email    string `json:"email"`
+	Name     string `json:"name,omitempty"`
+	Client   string `json:"client,omitempty"` // OAuth client id, or a label for CLI tokens
+	Family   string `json:"family,omitempty"` // refresh token rotation family
+	Resource string `json:"resource,omitempty"`
+	Scope    string `json:"scope,omitempty"` // OAuth scope granted (empty: everything)
+	// UsedAt marks a refresh token that was exchanged: it is kept until it
+	// expires so that its reuse (a stolen copy) revokes its whole family.
+	UsedAt    *time.Time `json:"usedAt,omitempty"`
+	CreatedAt time.Time  `json:"createdAt"`
+	ExpiresAt time.Time  `json:"expiresAt"`
 }
 
 // Client is an OAuth client registered with dynamic client registration.
@@ -144,7 +148,7 @@ func (s *tokenStore) lookup(raw string, kinds ...string) (*Token, error) {
 		return nil, err
 	}
 	for _, t := range f.Tokens {
-		if t.Hash == h && s.now().Before(t.ExpiresAt) {
+		if t.Hash == h && t.UsedAt == nil && s.now().Before(t.ExpiresAt) {
 			for _, k := range kinds {
 				if t.Kind == k {
 					return &t, nil
@@ -167,6 +171,42 @@ func (s *tokenStore) revoke(match func(Token) bool) error {
 		f.Tokens = kept
 		return nil
 	})
+}
+
+// use marks a refresh token as exchanged. It returns false when it was
+// already used or is unknown: the caller then revokes the family.
+func (s *tokenStore) use(hash string) (bool, error) {
+	ok := false
+	err := s.update(func(f *tokenFile) error {
+		for i := range f.Tokens {
+			if t := &f.Tokens[i]; t.Hash == hash && t.UsedAt == nil {
+				now := s.now()
+				t.UsedAt = &now
+				ok = true
+			}
+		}
+		return nil
+	})
+	return ok, err
+}
+
+// used returns the refresh token with this raw value if it was already
+// exchanged, nil otherwise.
+func (s *tokenStore) used(raw string) *Token {
+	if !strings.HasPrefix(raw, prefixes[KindRefresh]) {
+		return nil
+	}
+	h := hashToken(raw)
+	f, err := s.view()
+	if err != nil {
+		return nil
+	}
+	for _, t := range f.Tokens {
+		if t.Hash == h && t.UsedAt != nil {
+			return &t
+		}
+	}
+	return nil
 }
 
 func (s *tokenStore) addClient(c Client) error {

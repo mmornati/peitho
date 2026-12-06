@@ -61,7 +61,33 @@ type User struct {
 	AdminReadAll bool `json:"-"`
 	// Via is how the request came: browser, cli or mcp (for the audit log).
 	Via string `json:"-"`
+	// Scope limits what a token may do, whatever the person's roles: nil
+	// for a browser session or a CLI token.
+	Scope *Scope `json:"-"`
 }
+
+// Scope is what an OAuth token was granted (MCP clients): read only,
+// and/or some decks only.
+type Scope struct {
+	ReadOnly bool  // decks:read without decks:write: at most viewer
+	Decks    []int // deck:<id> scopes; empty means every deck
+}
+
+// Allows tells whether the scope lets the token touch deck id.
+func (s *Scope) Allows(id int) bool {
+	if s == nil || len(s.Decks) == 0 {
+		return true
+	}
+	for _, d := range s.Decks {
+		if d == id {
+			return true
+		}
+	}
+	return false
+}
+
+// CanCreate tells whether the scope lets the token create new decks.
+func (s *Scope) CanCreate() bool { return s == nil || !s.ReadOnly && len(s.Decks) == 0 }
 
 // Display is the name shown on comments and versions.
 func (u *User) Display() string {
@@ -80,6 +106,19 @@ func NormalizeEmail(s string) string { return strings.ToLower(strings.TrimSpace(
 // RoleOf returns the role of u on d. A nil user means authentication is
 // disabled (local, single-user server): everything is allowed.
 func RoleOf(u *User, d *store.Deck) Role {
+	r := roleOf(u, d)
+	if u != nil && u.Scope != nil {
+		if !u.Scope.Allows(d.ID) {
+			return None
+		}
+		if u.Scope.ReadOnly {
+			r = min(r, Viewer)
+		}
+	}
+	return r
+}
+
+func roleOf(u *User, d *store.Deck) Role {
 	if u == nil || u.Admin && (u.AdminReadAll || HasEmergency(u, d, time.Now())) {
 		return Owner
 	}
@@ -137,6 +176,9 @@ func HasEmergency(u *User, d *store.Deck, now time.Time) bool {
 // ownership, open an emergency access, see its activity. That is its owner
 // and the admins.
 func CanManage(u *User, d *store.Deck) bool {
+	if u != nil && u.Scope != nil {
+		return false // tokens with a limited scope never manage decks
+	}
 	return u == nil || u.Admin || RoleOf(u, d) == Owner
 }
 

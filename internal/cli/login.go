@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/mmornati/peitho/internal/auth"
 )
 
 // Credentials are kept per server in <config dir>/peitho/credentials.json
@@ -121,7 +123,7 @@ func cmdLogin(args []string, stdout io.Writer) error {
 	defer func() { _ = srv.Close() }()
 
 	u := base + "/auth/cli?" + url.Values{"port": {strconv.Itoa(port)}, "state": {state}}.Encode()
-	fmt.Fprintf(stdout, "Sign in to %s in your browser:\n  %s\n", base, u)
+	fmt.Fprintf(stdout, "Sign in to %s in your browser:\n  %s\nThe page must show the code %s: do not approve a page that shows another one.\n", base, u, auth.LoginCode(state))
 	if !*noBrowser {
 		if err := openBrowser(u); err != nil {
 			fmt.Fprintln(stdout, "(could not open a browser: open the URL above yourself)")

@@ -121,8 +121,11 @@ type Options struct {
 	URLs    []string // webhook URLs; the format is guessed from the host
 	Secret  string   // signs JSON payloads (X-Peitho-Signature)
 	Content string   // ContentFull (default) or ContentMinimal
-	Client  *http.Client
-	Log     *slog.Logger
+	// RequireSignature refuses JSON webhooks without a Secret: their
+	// receivers could not tell Peitho's calls from forged ones.
+	RequireSignature bool
+	Client           *http.Client
+	Log              *slog.Logger
 }
 
 // NewWebhooks checks the URLs and starts the sender. Call Close to flush.
@@ -142,7 +145,11 @@ func NewWebhooks(o Options) (*Webhooks, error) {
 		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 			return nil, fmt.Errorf("invalid webhook URL (want http or https): %s", redact(raw))
 		}
-		w.targets = append(w.targets, target{url: raw, format: formatOf(u)})
+		t := target{url: raw, format: formatOf(u)}
+		if t.format == FormatJSON && o.RequireSignature && o.Secret == "" {
+			return nil, fmt.Errorf("the JSON webhook %s needs $PEITHO_WEBHOOK_SECRET, to sign its payloads (X-Peitho-Signature) so the receiver can reject forged calls; or pass --insecure-unsigned-webhooks", redact(raw))
+		}
+		w.targets = append(w.targets, t)
 	}
 	if len(w.targets) == 0 {
 		return nil, errors.New("no webhook URL")

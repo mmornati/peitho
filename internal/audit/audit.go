@@ -23,8 +23,8 @@ import (
 const (
 	SignIn          = "auth.signin"           // a browser session opened (or refused)
 	SignOut         = "auth.signout"          // a browser session closed
-	TokenIssued     = "auth.token.issue"      // a CLI token or an OAuth grant
-	TokenRevoked    = "auth.token.revoke"     // a token revoked by its holder
+	TokenIssued     = "auth.token.issue"      //nolint:gosec // G101: an action name // a CLI token or an OAuth grant
+	TokenRevoked    = "auth.token.revoke"     //nolint:gosec // G101: an action name // a token revoked by its holder
 	UserRevoked     = "admin.user.revoke"     // every session and token of a person revoked
 	IdentityUnlink  = "admin.identity.unlink" // the account bound to an email forgotten
 	DeckView        = "deck.view"             // the deck opened in the review page
@@ -123,8 +123,9 @@ func (l *Log) Record(ctx context.Context, e Event) {
 
 func (l *Log) write(e Event) {
 	if l.out == nil {
-		l.log.Info("audit", "action", e.Action, "outcome", e.Outcome, "actor", e.Actor, "via", e.Via, "ip", e.IP,
-			"deck", e.Deck, "version", e.Version, "target", e.Target, "detail", e.Detail)
+		// Values come from requests: no line break may forge a log entry.
+		l.log.Info("audit", "action", oneLine(e.Action), "outcome", oneLine(e.Outcome), "actor", oneLine(e.Actor), "via", oneLine(e.Via),
+			"ip", oneLine(e.IP), "deck", e.Deck, "version", e.Version, "target", oneLine(e.Target), "detail", oneLine(e.Detail))
 		return
 	}
 	b, err := json.Marshal(e)
@@ -189,6 +190,12 @@ func WithIP(ctx context.Context, ip string) context.Context {
 func IP(ctx context.Context) string {
 	ip, _ := ctx.Value(ipKey{}).(string)
 	return ip
+}
+
+// oneLine removes line breaks.
+func oneLine(s string) string {
+	s = strings.ReplaceAll(s, "\n", "")
+	return strings.ReplaceAll(s, "\r", "")
 }
 
 func clip(s string, n int) string {

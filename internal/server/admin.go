@@ -47,31 +47,31 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request) (*access.User, bo
 // managedDeck loads a deck that the user manages (its owner or an admin),
 // whether or not they can read it. Others get the same 404 as for a deck
 // that does not exist.
-func (s *Server) managedDeck(w http.ResponseWriter, r *http.Request) (*store.Deck, *access.User, bool) {
+func (s *Server) managedDeck(w http.ResponseWriter, r *http.Request) (*store.Deck, bool) {
 	id, ok := s.deckID(w, r)
 	if !ok {
-		return nil, nil, false
+		return nil, false
 	}
 	u, ok := s.signedIn(w, r, false)
 	if !ok {
-		return nil, nil, false
+		return nil, false
 	}
 	d, err := s.svc.Store.Deck(id)
 	if errors.Is(err, store.ErrNotFound) || err == nil && !access.CanManage(u, d) {
 		writeError(w, http.StatusNotFound, fmt.Sprintf("deck %d: %v", id, store.ErrNotFound))
-		return nil, nil, false
+		return nil, false
 	}
 	if err != nil {
 		s.fail(w, err)
-		return nil, nil, false
+		return nil, false
 	}
-	return d, u, true
+	return d, true
 }
 
 // deckActivity lists who opened, downloaded, published or shared a deck,
 // for its owner and the admins.
 func (s *Server) deckActivity(w http.ResponseWriter, r *http.Request) {
-	d, _, ok := s.managedDeck(w, r)
+	d, ok := s.managedDeck(w, r)
 	if !ok {
 		return
 	}
@@ -90,7 +90,7 @@ func (s *Server) emergencyAccess(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	d, _, ok := s.managedDeck(w, r)
+	d, ok := s.managedDeck(w, r)
 	if !ok {
 		return
 	}
@@ -114,7 +114,8 @@ func (s *Server) emergencyAccess(w http.ResponseWriter, r *http.Request) {
 				kept = append(kept, old)
 			}
 		}
-		d.Emergency = append(kept, g)
+		kept = append(kept, g)
+		d.Emergency = kept
 		return nil
 	})
 	if err != nil {
@@ -165,7 +166,7 @@ func (s *Server) setOwner(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	d, _, ok := s.managedDeck(w, r)
+	d, ok := s.managedDeck(w, r)
 	if !ok {
 		return
 	}

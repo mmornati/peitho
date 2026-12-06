@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -61,7 +62,7 @@ func TestRecord(t *testing.T) {
 	}
 	var nilLog *Log
 	nilLog.Record(ctx, Event{Action: DeckView}) // no-op
-	if _, err := nilLog.Activity(3); err != ErrNoActivity {
+	if _, err := nilLog.Activity(3); !errors.Is(err, ErrNoActivity) {
 		t.Fatal(err)
 	}
 }

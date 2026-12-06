@@ -63,7 +63,14 @@
     // it, and the messages carry nothing secret (review state and marks).
     if (frame.contentWindow) frame.contentWindow.postMessage(msg, "*");
   }
-  frame.src = cfg.frame + (location.hash || "");
+  // Pass the slide from the address to the frame, re-encoded so that the
+  // hash can only ever be a slide reference ("#/<number or id>").
+  function frameHash() {
+    var h = location.hash.replace(/^#\/?/, "");
+    try { h = decodeURIComponent(h); } catch (e) { h = ""; }
+    return h ? "#/" + encodeURIComponent(h) : "";
+  }
+  frame.src = cfg.frame + frameHash();
   frame.addEventListener("load", function () { frame.focus(); });
 
   // ---- toolbar

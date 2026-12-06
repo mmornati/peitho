@@ -246,3 +246,39 @@ func printAdmin(w io.Writer, cmd string, out []byte) error {
 	}
 	return nil
 }
+
+func cmdDelete(args []string, stdout io.Writer) error {
+	fs := newFlags("delete")
+	srvFlag := fs.String("server", "", "review server URL")
+	version := fs.Int("version", 0, "delete only this version")
+	comment := fs.Int("comment", 0, "delete only this comment thread")
+	yes := fs.Bool("yes", false, "confirm: deleting cannot be undone")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return usageError(err.Error())
+	}
+	if len(pos) != 1 {
+		return usageError("delete needs a deck id: peitho delete <deck-id> [--version N | --comment N] --yes")
+	}
+	id, err := strconv.Atoi(pos[0])
+	if err != nil || id < 1 {
+		return usageError("deck id must be a positive number")
+	}
+	path, what := fmt.Sprintf("/api/decks/%d", id), fmt.Sprintf("deck %d, with every version and comment", id)
+	switch {
+	case *version > 0 && *comment > 0:
+		return usageError("--version or --comment, not both")
+	case *version > 0:
+		path, what = fmt.Sprintf("%s/versions/%d", path, *version), fmt.Sprintf("version %d of deck %d", *version, id)
+	case *comment > 0:
+		path, what = fmt.Sprintf("%s/comments/%d", path, *comment), fmt.Sprintf("comment %d of deck %d", *comment, id)
+	}
+	if !*yes {
+		return usageError("this deletes " + what + " for good: add --yes")
+	}
+	if _, err := apiCall(serverURL(*srvFlag, ""), http.MethodDelete, path, nil); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "deleted %s\n", what)
+	return nil
+}

@@ -24,6 +24,7 @@ type authEnv struct {
 	url   string
 	a     *auth.Auth
 	audit *syncBuffer // the audit log, one JSON line per event
+	srv   *Server
 }
 
 // syncBuffer is a bytes.Buffer safe for concurrent writes.
@@ -72,7 +73,7 @@ func newAuthServer(t *testing.T) *authEnv {
 	srv := New(&review.Service{Store: st}, slog.New(slog.NewTextHandler(io.Discard, nil)), mcp, a)
 	srv.Audit = log
 	h = srv.Handler()
-	return &authEnv{url: ts.URL, a: a, audit: out}
+	return &authEnv{url: ts.URL, a: a, audit: out, srv: srv}
 }
 
 func (e *authEnv) token(t *testing.T, email, name string) string {

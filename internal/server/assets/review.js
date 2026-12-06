@@ -83,6 +83,9 @@
   toggleBtn.appendChild(countBadge);
   var versionTag = el("span", { class: "prv-version" }, ["v" + cfg.version + (cfg.version === cfg.latest ? "" : " (old)")]);
   var bar = el("div", { class: "prv-bar" }, [toggleBtn, versionTag]);
+  if (cfg.confidential) {
+    bar.appendChild(el("span", { class: "prv-version prv-confidential", "data-prv": "confidential", title: "Shared with named people only; do not forward" }, ["Confidential"]));
+  }
   if (cfg.version !== cfg.latest) {
     bar.appendChild(el("a", { class: "prv-latest", href: cfg.base }, ["Open latest (v" + cfg.latest + ")"]));
   }
@@ -359,27 +362,42 @@
     return s;
   }
 
+  function dateOnly(v) { return typeof v === "string" ? v.slice(0, 10) : ""; }
+
   function renderSharing(sh, message) {
     shareBox.innerHTML = "";
     var members = sh.members || {};
+    var until = {};
+    Object.keys(sh.memberUntil || {}).forEach(function (e) { until[e] = dateOnly(sh.memberUntil[e]); });
     var status = el("div", { class: "prv-status", "data-prv": "share-status", text: message || "" });
     function save() {
-      var link = linkSel.value;
-      api("PUT", "/sharing", { members: members, linkAccess: link, noChannels: !channels.checked }).then(function (out) {
+      var link = confidential.checked ? "" : linkSel.value;
+      api("PUT", "/sharing", {
+        members: members, linkAccess: link, noChannels: !channels.checked, confidential: confidential.checked,
+        memberUntil: until, expiresAt: expires.value
+      }).then(function (out) {
         renderSharing(out, "Saved.");
       }).catch(function (e) { status.textContent = e.message; });
     }
+    var confidential = el("input", { type: "checkbox", "data-prv": "share-confidential" });
+    confidential.checked = !!sh.confidential;
+    confidential.addEventListener("change", save);
+    shareBox.appendChild(el("label", { class: "prv-member prv-channels", title: "Named people only, no chat channels, no excerpt in emails, downloads for editors only" },
+      [confidential, el("span", { text: "Confidential" })]));
     var linkSel = roleSelect(sh.linkAccess || "", true);
     linkSel.setAttribute("data-prv", "link-access");
     linkSel.addEventListener("change", save);
+    if (sh.confidential) linkSel.disabled = true;
     shareBox.appendChild(el("div", { class: "prv-share-title", text: "Who can open this deck" }));
     shareBox.appendChild(linkSel);
     shareBox.appendChild(el("div", { class: "prv-member" }, [el("span", { text: sh.owner || "" }), el("span", { class: "prv-tag", text: "owner" })]));
     Object.keys(members).sort().forEach(function (email) {
       var sel = roleSelect(members[email], false);
       sel.addEventListener("change", function () { members[email] = sel.value; save(); });
-      var rm = el("button", { type: "button", class: "prv-link", "aria-label": "Remove " + email, onclick: function () { delete members[email]; save(); } }, ["Remove"]);
-      shareBox.appendChild(el("div", { class: "prv-member", "data-member": email }, [el("span", { text: email }), sel, rm]));
+      var end = el("input", { type: "date", class: "prv-date", title: "Access until (empty: no end)", "aria-label": "Access of " + email + " until", value: until[email] || "" });
+      end.addEventListener("change", function () { if (end.value) until[email] = end.value; else delete until[email]; save(); });
+      var rm = el("button", { type: "button", class: "prv-link", "aria-label": "Remove " + email, onclick: function () { delete members[email]; delete until[email]; save(); } }, ["Remove"]);
+      shareBox.appendChild(el("div", { class: "prv-member", "data-member": email }, [el("span", { text: email }), sel, end, rm]));
     });
     var email = el("input", { type: "email", class: "prv-name", placeholder: "name@example.com", "aria-label": "Email to add", "data-prv": "share-email" });
     var newRole = roleSelect("commenter", false);
@@ -393,8 +411,19 @@
     var channels = el("input", { type: "checkbox", "data-prv": "share-channels" });
     channels.checked = !sh.noChannels;
     channels.addEventListener("change", save);
+    if (sh.confidential) channels.disabled = true;
     shareBox.appendChild(el("label", { class: "prv-member prv-channels", title: "Turn off for confidential decks: emails to the people of the deck still go out" },
       [channels, el("span", { text: "Post comments and versions to the team's chat channels" })]));
+    var expires = el("input", { type: "date", class: "prv-date", "data-prv": "share-expires", "aria-label": "Delete the deck on", value: dateOnly(sh.expiresAt) });
+    expires.addEventListener("change", save);
+    shareBox.appendChild(el("label", { class: "prv-member", title: "The deck, its versions and comments are deleted on that day" },
+      [el("span", { text: "Delete the deck on" }), expires]));
+    var armed = false;
+    var del = el("button", { type: "button", class: "prv-link prv-danger", "data-prv": "share-delete", onclick: function () {
+      if (!armed) { armed = true; del.textContent = "Click again to delete it for good"; return; }
+      api("DELETE", "").then(function () { location.href = "/"; }).catch(function (e) { status.textContent = e.message; });
+    } }, ["Delete this deck"]);
+    shareBox.appendChild(el("div", { class: "prv-member" }, [del]));
     shareBox.appendChild(status);
   }
 

@@ -210,6 +210,29 @@ func (t pgTx) versionFile(deckID, n int, name string) ([]byte, error) {
 	return b, err
 }
 
+func (t pgTx) deleteBlob(key string) error {
+	_, err := t.tx.Exec(t.ctx, "DELETE FROM peitho_blobs WHERE key = $1", key)
+	return err
+}
+
+func (t pgTx) deleteVersion(deckID, n int) error {
+	_, err := t.tx.Exec(t.ctx, "DELETE FROM peitho_versions WHERE deck_id = $1 AND number = $2", deckID, n)
+	return err
+}
+
+func (t pgTx) deleteDeck(id int) error {
+	for _, q := range []string{
+		"DELETE FROM peitho_versions WHERE deck_id = $1",
+		"DELETE FROM peitho_reviews WHERE deck_id = $1",
+		"DELETE FROM peitho_decks WHERE id = $1",
+	} {
+		if _, err := t.tx.Exec(t.ctx, q, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (t pgTx) blob(key string) ([]byte, error) {
 	var b []byte
 	err := t.tx.QueryRow(t.ctx, "SELECT data FROM peitho_blobs WHERE key = $1", key).Scan(&b)

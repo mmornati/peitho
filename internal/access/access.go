@@ -91,13 +91,17 @@ func RoleOf(u *User, d *store.Deck) Role {
 		return Owner
 	}
 	best := None
-	if d.Owner == "" {
+	if d.Owner == "" && !d.Confidential {
 		// Decks published before authentication was enabled have no
 		// owner: everyone signed in may view them, admins manage them.
 		best = Viewer
 	}
-	if r := ParseRole(d.Members[email]); r > best && r < Owner {
+	if r := ParseRole(d.Members[email]); r > best && r < Owner && !MemberExpired(d, email, time.Now()) {
 		best = r
+	}
+	if d.Confidential {
+		// Confidential decks are for named people only.
+		return best
 	}
 	// Link access is capped at commenter: an editor publishes HTML and
 	// JavaScript that runs in the browser of every reader, so that role
@@ -106,6 +110,12 @@ func RoleOf(u *User, d *store.Deck) Role {
 		best = r
 	}
 	return best
+}
+
+// MemberExpired tells whether the access of a member has ended.
+func MemberExpired(d *store.Deck, email string, now time.Time) bool {
+	until, ok := d.MemberUntil[NormalizeEmail(email)]
+	return ok && !now.Before(until)
 }
 
 // HasEmergency tells whether the admin u holds an emergency access to d

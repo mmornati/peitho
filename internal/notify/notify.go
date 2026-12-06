@@ -59,6 +59,9 @@ type Event struct {
 	// NoChannels keeps the event out of webhooks: the owner of the deck
 	// turned channel notifications off (emails and live streams still get it).
 	NoChannels bool `json:"-"`
+	// Confidential: emails tell what happened and link to the deck, without
+	// the text of comments or the summary of changes.
+	Confidential bool `json:"-"`
 }
 
 // What webhooks carry.

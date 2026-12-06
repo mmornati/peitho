@@ -37,7 +37,8 @@ func (s *Service) emit(deckID int, e notify.Event, by string, c *store.Comment) 
 			e.DeckTitle = d.Title
 		}
 		e.Recipients = s.canOpen(d, Recipients(d, e.Kind, c, by))
-		e.NoChannels = d.NoChannels
+		e.NoChannels = d.NoChannels || d.Confidential
+		e.Confidential = d.Confidential
 	}
 	s.Notify.Notify(e)
 }

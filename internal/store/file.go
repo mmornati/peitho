@@ -137,6 +137,22 @@ func (t fileTx) putBlob(key string, data []byte) error {
 	return writeAtomic(p, data)
 }
 
+func (t fileTx) deleteBlob(key string) error {
+	err := os.Remove(filepath.Join(t.b.dir, filepath.FromSlash(key)))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+func (t fileTx) deleteVersion(deckID, n int) error {
+	return os.RemoveAll(filepath.Join(t.deckDir(deckID), "v"+strconv.Itoa(n)))
+}
+
+func (t fileTx) deleteDeck(id int) error {
+	return os.RemoveAll(t.deckDir(id))
+}
+
 func writeJSON(p string, v any) error {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {

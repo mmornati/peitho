@@ -35,6 +35,9 @@ const (
 	DeckOwner       = "admin.deck.owner"      // ownership moved by an administrator
 	DeckEmergency   = "admin.deck.emergency"  // an administrator opened a deck's content
 	ActivityViewed  = "deck.activity"         // the activity of a deck read
+	DeckDelete      = "deck.delete"           // a deck deleted (by its owner, an admin or its expiry)
+	VersionDelete   = "deck.version.delete"   // a version deleted
+	CommentDelete   = "deck.comment.delete"   // a comment thread deleted
 	OutcomeOK       = "ok"
 	OutcomeDenied   = "denied"
 	OutcomeFailed   = "failed"
@@ -114,7 +117,7 @@ func (l *Log) Record(ctx context.Context, e Event) {
 	}
 	e.Detail = clip(e.Detail, 300)
 	l.write(e)
-	if e.Deck > 0 && l.blobs != nil {
+	if e.Deck > 0 && l.blobs != nil && e.Action != DeckDelete { // a deleted deck keeps no activity
 		if err := l.keep(e); err != nil {
 			l.log.Warn("audit: deck activity not kept", "deck", e.Deck, "err", err)
 		}

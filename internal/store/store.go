@@ -17,11 +17,14 @@ package store
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/cipher"
 	"errors"
 	"fmt"
 	"io"
 	"path"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -60,6 +63,17 @@ type Deck struct {
 	// Emergency lists the temporary accesses that administrators opened on
 	// the deck to read it (they manage decks without seeing their content).
 	Emergency []Grant `json:"emergency,omitempty"`
+	// Confidential decks cannot be shared with everyone signed in, never go
+	// to chat channels, carry no excerpt in emails, and only their editors
+	// download them.
+	Confidential bool `json:"confidential,omitempty"`
+	// MemberUntil ends the access of members at a date (email -> time).
+	MemberUntil map[string]time.Time `json:"memberUntil,omitempty"`
+	// ExpiresAt deletes the deck at that time (nil: kept).
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	// MaxVersion is the highest version number ever used, so that the
+	// number of a deleted version is never given again.
+	MaxVersion int `json:"maxVersion,omitempty"`
 }
 
 // Grant is a temporary access of an administrator to a deck's content,
@@ -136,6 +150,8 @@ type Edit struct {
 }
 
 type review struct {
+	// Sealed holds the whole review, encrypted, when encryption is on.
+	Sealed      []byte    `json:"sealed,omitempty"`
 	NextComment int       `json:"nextComment"`
 	NextEdit    int       `json:"nextEdit"`
 	Comments    []Comment `json:"comments"`
@@ -144,8 +160,17 @@ type review struct {
 
 // Store is the deck store.
 type Store struct {
-	b   backend
-	now func() time.Time
+	b      backend
+	now    func() time.Time
+	master cipher.AEAD // nil: data in clear
+}
+
+func (s *Store) update(fn func(tx) error) error {
+	return s.b.update(func(t tx) error { return fn(s.seal(t)) })
+}
+
+func (s *Store) view(fn func(tx) error) error {
+	return s.b.view(func(t tx) error { return fn(s.seal(t)) })
 }
 
 // backend is where the store keeps its data.
@@ -169,6 +194,9 @@ type tx interface {
 	versionFile(deckID, n int, name string) ([]byte, error)
 	blob(key string) ([]byte, error) // ErrNotFound when missing
 	putBlob(key string, data []byte) error
+	deleteBlob(key string) error
+	deleteVersion(deckID, n int) error
+	deleteDeck(id int) error // the deck, its versions and its review
 }
 
 func newStore(b backend) *Store {
@@ -194,12 +222,18 @@ type Publication struct {
 // Publish stores a new version. deckID 0 creates a new deck.
 func (s *Store) Publish(deckID int, p Publication) (*Deck, error) {
 	var out *Deck
-	err := s.b.update(func(t tx) error {
+	err := s.update(func(t tx) error {
 		var d *Deck
 		if deckID == 0 {
 			id, err := t.nextDeckID()
 			if err != nil {
 				return err
+			}
+			// The number of a deleted deck is never given again.
+			if b, err := t.blob(lastDeletedKey); err == nil {
+				if last, _ := strconv.Atoi(string(b)); last >= id {
+					id = last + 1
+				}
 			}
 			d = &Deck{ID: id, CreatedAt: s.now(), Owner: p.Owner}
 		} else {
@@ -208,7 +242,8 @@ func (s *Store) Publish(deckID int, p Publication) (*Deck, error) {
 				return err
 			}
 		}
-		n := d.Latest() + 1
+		n := max(d.Latest(), d.MaxVersion) + 1
+		d.MaxVersion = n
 		if err := t.putVersion(d.ID, n, p.HTML, p.Source); err != nil {
 			return err
 		}
@@ -227,7 +262,7 @@ func (s *Store) Publish(deckID int, p Publication) (*Deck, error) {
 // SetSharing replaces the members and link access of a deck.
 func (s *Store) SetSharing(id int, members map[string]string, linkAccess string) (*Deck, error) {
 	var out *Deck
-	err := s.b.update(func(t tx) error {
+	err := s.update(func(t tx) error {
 		d, err := t.deck(id)
 		if err != nil {
 			return err
@@ -245,7 +280,7 @@ func (s *Store) SetSharing(id int, members map[string]string, linkAccess string)
 // SetNoChannels turns the webhook notifications of a deck off (true) or on.
 func (s *Store) SetNoChannels(id int, off bool) (*Deck, error) {
 	var out *Deck
-	err := s.b.update(func(t tx) error {
+	err := s.update(func(t tx) error {
 		d, err := t.deck(id)
 		if err != nil {
 			return err
@@ -261,7 +296,7 @@ func (s *Store) SetNoChannels(id int, off bool) (*Deck, error) {
 // one transaction.
 func (s *Store) UpdateDeck(id int, fn func(*Deck) error) (*Deck, error) {
 	var out *Deck
-	err := s.b.update(func(t tx) error {
+	err := s.update(func(t tx) error {
 		d, err := t.deck(id)
 		if err != nil {
 			return err
@@ -275,10 +310,87 @@ func (s *Store) UpdateDeck(id int, fn func(*Deck) error) (*Deck, error) {
 	return out, err
 }
 
+const lastDeletedKey = "auth/deleted-decks/last"
+
+// DeleteDeck deletes a deck for good: its versions, comments, edits, its
+// activity and, when encryption is on, its key.
+func (s *Store) DeleteDeck(id int) error {
+	return s.update(func(t tx) error {
+		if _, err := t.deck(id); err != nil {
+			return err
+		}
+		if err := t.deleteDeck(id); err != nil {
+			return err
+		}
+		if err := t.deleteBlob(fmt.Sprintf("auth/activity/deck-%d.json", id)); err != nil {
+			return err
+		}
+		last := 0
+		if b, err := t.blob(lastDeletedKey); err == nil {
+			last, _ = strconv.Atoi(string(b))
+		}
+		return t.putBlob(lastDeletedKey, []byte(strconv.Itoa(max(last, id))))
+	})
+}
+
+// DeleteVersion deletes one version of a deck (its HTML and source). The
+// last remaining version cannot be deleted: delete the deck instead.
+func (s *Store) DeleteVersion(id, n int) (*Deck, error) {
+	var out *Deck
+	err := s.update(func(t tx) error {
+		d, err := t.deck(id)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(d.Versions, func(v Version) bool { return v.Number == n })
+		if i < 0 {
+			return fmt.Errorf("deck %d version %d: %w", id, n, ErrNotFound)
+		}
+		if len(d.Versions) == 1 {
+			return errors.New("this is the only version of the deck: delete the deck instead")
+		}
+		if err := t.deleteVersion(id, n); err != nil {
+			return err
+		}
+		d.MaxVersion = max(d.MaxVersion, d.Latest())
+		d.Versions = slices.Delete(d.Versions, i, i+1)
+		d.UpdatedAt = s.now()
+		out = d
+		return t.putDeck(d)
+	})
+	return out, err
+}
+
+// DeleteComment deletes a comment thread, replies included.
+func (s *Store) DeleteComment(deckID, commentID int) error {
+	return s.updateReview(deckID, func(_ *Deck, r *review) error {
+		i := slices.IndexFunc(r.Comments, func(c Comment) bool { return c.ID == commentID })
+		if i < 0 {
+			return fmt.Errorf("comment %d: %w", commentID, ErrNotFound)
+		}
+		r.Comments = slices.Delete(r.Comments, i, i+1)
+		return nil
+	})
+}
+
+// Comment returns one comment of a deck.
+func (s *Store) Comment(deckID, commentID int) (*Comment, error) {
+	cs, err := s.Comments(deckID, "")
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range cs {
+		if c.ID == commentID {
+			return &c, nil
+		}
+	}
+	return nil, fmt.Errorf("comment %d: %w", commentID, ErrNotFound)
+}
+
 // Deck returns a deck by id.
 func (s *Store) Deck(id int) (*Deck, error) {
 	var out *Deck
-	err := s.b.view(func(t tx) error {
+	err := s.view(func(t tx) error {
 		var err error
 		out, err = t.deck(id)
 		return err
@@ -289,7 +401,7 @@ func (s *Store) Deck(id int) (*Deck, error) {
 // Decks lists all decks, most recently updated first.
 func (s *Store) Decks() ([]Deck, error) {
 	var out []Deck
-	err := s.b.view(func(t tx) error {
+	err := s.view(func(t tx) error {
 		var err error
 		out, err = t.decks()
 		return err
@@ -329,7 +441,7 @@ func (s *Store) Source(id, version int) ([]byte, int, error) {
 func (s *Store) versionFile(id, version int, name string) ([]byte, int, error) {
 	var b []byte
 	var n int
-	err := s.b.view(func(t tx) error {
+	err := s.view(func(t tx) error {
 		d, err := t.deck(id)
 		if err != nil {
 			return err
@@ -511,7 +623,7 @@ func (s *Store) Edits(deckID int, status string) ([]Edit, error) {
 
 func (s *Store) viewReview(deckID int) (*review, error) {
 	var r *review
-	err := s.b.view(func(t tx) error {
+	err := s.view(func(t tx) error {
 		if _, err := t.deck(deckID); err != nil {
 			return err
 		}
@@ -523,7 +635,7 @@ func (s *Store) viewReview(deckID int) (*review, error) {
 }
 
 func (s *Store) updateReview(deckID int, fn func(*Deck, *review) error) error {
-	return s.b.update(func(t tx) error {
+	return s.update(func(t tx) error {
 		d, err := t.deck(deckID)
 		if err != nil {
 			return err
@@ -546,7 +658,7 @@ func (s *Store) Blob(key string) ([]byte, error) {
 		return nil, err
 	}
 	var out []byte
-	err := s.b.view(func(t tx) error {
+	err := s.view(func(t tx) error {
 		var err error
 		out, err = t.blob(key)
 		return err
@@ -560,7 +672,7 @@ func (s *Store) UpdateBlob(key string, fn func(old []byte) ([]byte, error)) erro
 	if err := checkBlobKey(key); err != nil {
 		return err
 	}
-	return s.b.update(func(t tx) error {
+	return s.update(func(t tx) error {
 		old, err := t.blob(key)
 		if err != nil && !errors.Is(err, ErrNotFound) {
 			return err

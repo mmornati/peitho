@@ -207,3 +207,20 @@ func TestSMTPConfig(t *testing.T) {
 		t.Fatal("bad sender accepted")
 	}
 }
+
+func TestConfidentialEmailHasNoExcerpt(t *testing.T) {
+	var box outbox
+	e, err := NewEmails(EmailOptions{BaseURL: "https://slides.example.com", From: "peitho@example.com", Digest: -1, Send: box.send})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Notify(Event{Kind: KindComment, DeckID: 9, DeckTitle: "Plan", Author: "Carl", Body: "Cut 40 jobs in Lyon", Confidential: true, Recipients: []string{"ann@example.com"}})
+	e.Notify(Event{Kind: KindVersion, DeckID: 9, DeckTitle: "Plan", Version: 2, Author: "Ann", Changes: "1 slide changed: lyon", Confidential: true, Recipients: []string{"bob@example.com"}})
+	e.Close()
+	for _, s := range box.all() {
+		_, text, html := parts(t, s.msg)
+		if strings.Contains(text+html, "Lyon") || strings.Contains(text+html, "lyon") || !strings.Contains(text, "https://slides.example.com/d/9") {
+			t.Errorf("email to %v: %s", s.to, text)
+		}
+	}
+}

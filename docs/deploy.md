@@ -25,6 +25,7 @@ The image is distroless and runs as a non-root user. Data (decks, versions, comm
 | `PEITHO_WEBHOOKS` | | webhook URLs for notifications, comma-separated (see [review.md](review.md#notifications)) |
 | `PEITHO_WEBHOOK_SECRET` | | signs JSON webhook payloads |
 | `PEITHO_WEBHOOK_CONTENT` | `minimal` with sign-in | `full` to send titles, authors and comment text to webhooks |
+| `PEITHO_MASTER_KEY` | | encrypts decks, comments and edits at rest, one key per deck (see [auth.md](auth.md#encryption-at-rest)); keep it out of the backups |
 | `PEITHO_AUDIT_LOG` | server log | audit log file, or `-` for standard output (see [auth.md](auth.md#audit-log)) |
 | `PEITHO_TRUSTED_PROXIES` | | your reverse proxy's addresses or CIDRs, so the audit log and rate limits see the client's address |
 | `PEITHO_SESSION_TTL`, `PEITHO_CLI_TOKEN_TTL` | `12h`, `720h` | how long browser sessions and `peitho login` tokens last |
@@ -68,6 +69,7 @@ PEITHO_ALLOWED_EMAILS=you@example.com,reviewer@example.org
 PEITHO_ADMINS=you@example.com
 PEITHO_SESSION_KEY=...                     # openssl rand -base64 48, mark it as a secret
 PEITHO_TRUSTED_PROXIES=10.0.0.0/8,172.16.0.0/12   # Coolify's proxy, so logs show the client's address
+PEITHO_MASTER_KEY=...                      # openssl rand -base64 48, mark it as a secret: encrypts the decks
 ```
 
 The callback URL of the GitHub OAuth App is `https://slides.example.com/auth/callback`. To keep data in PostgreSQL instead of the volume, add a PostgreSQL resource and set `PEITHO_DATABASE_URL`.

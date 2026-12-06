@@ -265,7 +265,7 @@ func (s *Server) register() {
 
 	mcp.AddTool(s.mcp, &mcp.Tool{Name: "get_feedback", Description: "Start here to fix a deck: open comments and pending reviewer text edits, grouped by slide, with each slide's Markdown source.", Annotations: ro},
 		func(_ context.Context, req *mcp.CallToolRequest, in deckInput) (*mcp.CallToolResult, feedbackOutput, error) {
-			if _, err := s.check(req, in.Deck, access.Viewer); err != nil {
+			if _, err := s.checkSource(req, in.Deck); err != nil {
 				return nil, feedbackOutput{}, err
 			}
 			out, err := s.feedback(in.Deck)
@@ -274,7 +274,7 @@ func (s *Server) register() {
 
 	mcp.AddTool(s.mcp, &mcp.Tool{Name: "get_diff", Description: "What changed between two versions of a deck (default: the latest one and the one before): slides and elements added, removed or changed with a word diff, the Markdown diff, and the comments and edits those versions resolved.", Annotations: ro},
 		func(_ context.Context, req *mcp.CallToolRequest, in diffInput) (*mcp.CallToolResult, diffOutput, error) {
-			if _, err := s.check(req, in.Deck, access.Viewer); err != nil {
+			if _, err := s.checkSource(req, in.Deck); err != nil {
 				return nil, diffOutput{}, err
 			}
 			d, err := s.svc.Diff(in.Deck, in.From, in.To)
@@ -291,7 +291,7 @@ func (s *Server) register() {
 
 	mcp.AddTool(s.mcp, &mcp.Tool{Name: "get_deck", Description: "Get a deck's metadata, its full Markdown source, the list of source files and its slides.", Annotations: ro},
 		func(ctx context.Context, req *mcp.CallToolRequest, in getDeckInput) (*mcp.CallToolResult, getDeckOutput, error) {
-			u, err := s.check(req, in.Deck, access.Viewer)
+			u, err := s.checkSource(req, in.Deck)
 			if err != nil {
 				return nil, getDeckOutput{}, err
 			}
@@ -310,7 +310,7 @@ func (s *Server) register() {
 
 	mcp.AddTool(s.mcp, &mcp.Tool{Name: "get_source_file", Description: "Get one file of a deck's source (an image, a second Markdown file...). Binary files are base64-encoded.", Annotations: ro},
 		func(ctx context.Context, req *mcp.CallToolRequest, in sourceFileInput) (*mcp.CallToolResult, sourceFileOutput, error) {
-			u, err := s.check(req, in.Deck, access.Viewer)
+			u, err := s.checkSource(req, in.Deck)
 			if err != nil {
 				return nil, sourceFileOutput{}, err
 			}
@@ -367,7 +367,7 @@ func (s *Server) register() {
 
 	mcp.AddTool(s.mcp, &mcp.Tool{Name: "get_slide", Description: "Get one slide's Markdown, notes, comments and edits.", Annotations: ro},
 		func(_ context.Context, req *mcp.CallToolRequest, in slideInput) (*mcp.CallToolResult, *review.SlideContext, error) {
-			if _, err := s.check(req, in.Deck, access.Viewer); err != nil {
+			if _, err := s.checkSource(req, in.Deck); err != nil {
 				return nil, nil, err
 			}
 			ctx, err := s.svc.Slide(in.Deck, in.Slide)
@@ -461,6 +461,23 @@ func (s *Server) user(req *mcp.CallToolRequest) (*access.User, error) {
 	u := s.users(ti)
 	if u == nil {
 		return nil, errors.New("not signed in")
+	}
+	return u, nil
+}
+
+// checkSource verifies that the caller may read a deck's source: every
+// viewer, or only its editors when the deck is confidential.
+func (s *Server) checkSource(req *mcp.CallToolRequest, deckID int) (*access.User, error) {
+	u, err := s.check(req, deckID, access.Viewer)
+	if err != nil {
+		return nil, err
+	}
+	d, err := s.svc.Store.Deck(deckID)
+	if err != nil {
+		return nil, err
+	}
+	if d.Confidential && access.RoleOf(u, d) < access.Editor {
+		return nil, fmt.Errorf("deck %d is confidential: only its editors read its source", deckID)
 	}
 	return u, nil
 }

@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -176,6 +177,9 @@ func (s *Server) routes(mcp http.Handler) {
 	m.HandleFunc("POST /api/decks/{id}/edits/{eid}/status", s.setEditStatus)
 	m.HandleFunc("GET /api/decks/{id}/live", s.liveEvents)
 	m.HandleFunc("POST /api/decks/{id}/presence", s.presence)
+	m.HandleFunc("DELETE /api/decks/{id}", s.deleteDeck)
+	m.HandleFunc("DELETE /api/decks/{id}/versions/{version}", s.deleteVersion)
+	m.HandleFunc("DELETE /api/decks/{id}/comments/{cid}", s.deleteComment)
 	m.HandleFunc("GET /api/decks/{id}/sharing", s.getSharing)
 	m.HandleFunc("PUT /api/decks/{id}/sharing", s.setSharing)
 	s.adminRoutes()
@@ -265,8 +269,8 @@ func (s *Server) viewDeck(w http.ResponseWriter, r *http.Request) {
 	version := 0
 	if v := r.PathValue("version"); v != "" {
 		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > d.Latest() {
-			http.Error(w, "invalid version", http.StatusBadRequest)
+		if err != nil || !slices.ContainsFunc(d.Versions, func(v store.Version) bool { return v.Number == n }) {
+			http.Error(w, "no such version", http.StatusNotFound)
 			return
 		}
 		version = n
@@ -279,7 +283,7 @@ func (s *Server) viewDeck(w http.ResponseWriter, r *http.Request) {
 	cfg, _ := json.Marshal(map[string]any{
 		"deck": id, "version": n, "latest": d.Latest(), "title": d.Title,
 		"api": fmt.Sprintf("/api/decks/%d", id), "base": fmt.Sprintf("/d/%d", id),
-		"auth": s.auth != nil, "user": u, "role": access.RoleOf(u, d).String(),
+		"auth": s.auth != nil, "user": u, "role": access.RoleOf(u, d).String(), "confidential": d.Confidential,
 	})
 	nonce := newNonce()
 	// The config goes in last, so that nothing in it (a deck title) can be
@@ -343,7 +347,7 @@ func newNonce() string {
 }
 
 func (s *Server) rawDeck(w http.ResponseWriter, r *http.Request) {
-	d, _, ok := s.deckFor(w, r, access.Viewer, true)
+	d, ok := s.downloadable(w, r, true)
 	if !ok {
 		return
 	}
@@ -386,8 +390,22 @@ func (s *Server) getDeck(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, d)
 }
 
+// downloadable loads a deck whose files the user may download: every
+// viewer, or only its editors when it is confidential.
+func (s *Server) downloadable(w http.ResponseWriter, r *http.Request, page bool) (*store.Deck, bool) {
+	d, u, ok := s.deckFor(w, r, access.Viewer, page)
+	if !ok {
+		return nil, false
+	}
+	if d.Confidential && access.RoleOf(u, d) < access.Editor {
+		writeError(w, http.StatusForbidden, fmt.Sprintf("deck %d is confidential: only its editors download it", d.ID))
+		return nil, false
+	}
+	return d, true
+}
+
 func (s *Server) getSource(w http.ResponseWriter, r *http.Request) {
-	d, _, ok := s.deckFor(w, r, access.Viewer, false)
+	d, ok := s.downloadable(w, r, false)
 	if !ok {
 		return
 	}
@@ -594,15 +612,46 @@ func (s *Server) setEditStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// sharing is the body of the sharing API.
+// sharing is the body of the sharing API. In a PUT, the fields left out
+// (null) keep their value, except members and linkAccess.
 type sharing struct {
 	Owner      string            `json:"owner,omitempty"`
 	Members    map[string]string `json:"members"`
 	LinkAccess string            `json:"linkAccess"`
 	// NoChannels keeps the deck's events out of the webhooks (Slack, Google
-	// Chat). Left out of a PUT: unchanged.
-	NoChannels *bool  `json:"noChannels,omitempty"`
-	Role       string `json:"role,omitempty"` // role of the caller (read only)
+	// Chat).
+	NoChannels *bool `json:"noChannels,omitempty"`
+	// Confidential: named people only, no chat channels, no excerpt in
+	// emails, downloads for editors only.
+	Confidential *bool `json:"confidential,omitempty"`
+	// MemberUntil ends the access of members at a date (email -> date,
+	// 2027-01-31 or RFC 3339). Members left out have no end.
+	MemberUntil map[string]string `json:"memberUntil,omitempty"`
+	// ExpiresAt deletes the deck at that date; "" keeps it for good.
+	ExpiresAt *string `json:"expiresAt,omitempty"`
+	Role      string  `json:"role,omitempty"` // role of the caller (read only)
+}
+
+func sharingOf(d *store.Deck, role access.Role) sharing {
+	out := sharing{Owner: d.Owner, Members: d.Members, LinkAccess: d.LinkAccess, NoChannels: &d.NoChannels,
+		Confidential: &d.Confidential, Role: role.String()}
+	if d.ExpiresAt != nil {
+		v := d.ExpiresAt.UTC().Format(time.RFC3339)
+		out.ExpiresAt = &v
+	}
+	if out.Members == nil || role < access.Editor {
+		// Who else is in the loop is itself sensitive on some decks:
+		// viewers and commenters only see the owner.
+		out.Members = map[string]string{}
+		return out
+	}
+	for email, until := range d.MemberUntil {
+		if out.MemberUntil == nil {
+			out.MemberUntil = map[string]string{}
+		}
+		out.MemberUntil[email] = until.UTC().Format(time.RFC3339)
+	}
+	return out
 }
 
 func (s *Server) getSharing(w http.ResponseWriter, r *http.Request) {
@@ -610,14 +659,15 @@ func (s *Server) getSharing(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	role := access.RoleOf(u, d)
-	out := sharing{Owner: d.Owner, Members: d.Members, LinkAccess: d.LinkAccess, NoChannels: &d.NoChannels, Role: role.String()}
-	if out.Members == nil || role < access.Editor {
-		// Who else is in the loop is itself sensitive on some decks:
-		// viewers and commenters only see the owner.
-		out.Members = map[string]string{}
+	writeJSON(w, http.StatusOK, sharingOf(d, access.RoleOf(u, d)))
+}
+
+// parseDate reads 2027-01-31 (the end of that day, UTC) or an RFC 3339 time.
+func parseDate(v string) (time.Time, error) {
+	if t, err := time.Parse(time.DateOnly, v); err == nil {
+		return t.Add(24*time.Hour - time.Second), nil
 	}
-	writeJSON(w, http.StatusOK, out)
+	return time.Parse(time.RFC3339, v)
 }
 
 func (s *Server) setSharing(w http.ResponseWriter, r *http.Request) {
@@ -646,44 +696,96 @@ func (s *Server) setSharing(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "too many members")
 		return
 	}
+	until := map[string]time.Time{}
+	for email, v := range in.MemberUntil {
+		email = access.NormalizeEmail(email)
+		if _, ok := members[email]; !ok || v == "" {
+			continue
+		}
+		t, err := parseDate(v)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("memberUntil of %s: want a date such as 2027-01-31", email))
+			return
+		}
+		until[email] = t.UTC()
+	}
+	confidential := d.Confidential
+	if in.Confidential != nil {
+		confidential = *in.Confidential
+	}
 	link := ""
 	if in.LinkAccess != "" {
 		rl := access.ParseRole(in.LinkAccess)
-		if rl == access.None || rl > access.MaxLinkAccess {
+		switch {
+		case rl == access.None || rl > access.MaxLinkAccess:
 			writeError(w, http.StatusBadRequest, "linkAccess must be empty, viewer or commenter: the editor role goes to named people only, since editors publish code that runs in every reader's browser")
+			return
+		case confidential:
+			writeError(w, http.StatusBadRequest, "a confidential deck is for named people only: linkAccess must be empty")
 			return
 		}
 		link = rl.String()
 	}
-	out, err := s.svc.Store.SetSharing(d.ID, members, link)
+	var expires *time.Time
+	switch {
+	case in.ExpiresAt == nil:
+		expires = d.ExpiresAt
+	case *in.ExpiresAt != "":
+		t, err := parseDate(*in.ExpiresAt)
+		if err != nil || !t.After(time.Now()) {
+			writeError(w, http.StatusBadRequest, "expiresAt: want a date in the future, such as 2027-01-31 (the deck is deleted then), or empty")
+			return
+		}
+		t = t.UTC()
+		expires = &t
+	}
+	out, err := s.svc.Store.UpdateDeck(d.ID, func(d *store.Deck) error {
+		d.Members, d.LinkAccess, d.MemberUntil, d.Confidential, d.ExpiresAt = members, link, until, confidential, expires
+		if len(d.Members) == 0 {
+			d.Members = nil
+		}
+		if len(d.MemberUntil) == 0 {
+			d.MemberUntil = nil
+		}
+		if in.NoChannels != nil {
+			d.NoChannels = *in.NoChannels
+		}
+		if confidential {
+			d.NoChannels = true
+		}
+		return nil
+	})
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	if in.NoChannels != nil && *in.NoChannels != out.NoChannels {
-		if out, err = s.svc.Store.SetNoChannels(d.ID, *in.NoChannels); err != nil {
-			s.fail(w, err)
-			return
-		}
-	}
 	s.log.Info("sharing changed", "deck", d.ID, "by", logSafe(emailOf(access.FromContext(r.Context()))), "members", len(members))
-	s.Audit.Record(r.Context(), audit.Event{Action: audit.DeckShare, Deck: d.ID, Detail: sharingSummary(members, link, out.NoChannels)})
-	writeJSON(w, http.StatusOK, sharing{Owner: out.Owner, Members: members, LinkAccess: out.LinkAccess, NoChannels: &out.NoChannels, Role: access.Owner.String()})
+	s.Audit.Record(r.Context(), audit.Event{Action: audit.DeckShare, Deck: d.ID, Detail: sharingSummary(out)})
+	writeJSON(w, http.StatusOK, sharingOf(out, access.Owner))
 }
 
 // sharingSummary describes a sharing for the audit log.
-func sharingSummary(members map[string]string, link string, noChannels bool) string {
-	names := make([]string, 0, len(members))
-	for e, r := range members {
+func sharingSummary(d *store.Deck) string {
+	names := make([]string, 0, len(d.Members))
+	for e, r := range d.Members {
+		if until, ok := d.MemberUntil[e]; ok {
+			r += " until " + until.Format(time.DateOnly)
+		}
 		names = append(names, e+"="+r)
 	}
 	sort.Strings(names)
 	out := "members: " + strings.Join(names, ", ")
-	if link != "" {
-		out += "; everyone signed in: " + link
+	if d.LinkAccess != "" {
+		out += "; everyone signed in: " + d.LinkAccess
 	}
-	if noChannels {
+	if d.Confidential {
+		out += "; confidential"
+	}
+	if d.NoChannels {
 		out += "; no chat notifications"
+	}
+	if d.ExpiresAt != nil {
+		out += "; deleted on " + d.ExpiresAt.Format(time.DateOnly)
 	}
 	return out
 }

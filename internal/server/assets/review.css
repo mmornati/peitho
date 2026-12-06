@@ -68,3 +68,6 @@ body.prv-on .prv-panel { display: flex; }
 .prv-toast { position: fixed; left: 12px; bottom: 16px; z-index: 55; display: flex; gap: 10px; align-items: center; background: rgba(17,24,39,.92); color: #fff; border-radius: 10px; padding: 10px 14px; font: 13px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
 .prv-toast[hidden] { display: none; }
 .prv-toast a { color: #fcd34d; font-weight: 600; }
+.prv-bar .prv-confidential { background: #b42318; opacity: 1; font-weight: 600; }
+.prv-danger { color: #b42318; }
+.prv-date { font: inherit; font-size: 12px; padding: 2px 4px; border: 1px solid #d0d5dd; border-radius: 6px; }

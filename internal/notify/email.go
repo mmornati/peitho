@@ -250,6 +250,9 @@ func item(ev Event) emailItem {
 		on = " on slide " + ev.Slide
 	}
 	it := emailItem{Who: who, Body: truncate(strings.TrimSpace(ev.Body), 500), Link: ev.URL, LinkText: "Open the deck"}
+	if ev.Confidential {
+		it.Body, ev.Changes = "", ""
+	}
 	switch ev.Kind {
 	case KindComment:
 		it.Icon, it.What = "💬", "commented"+on

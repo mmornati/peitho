@@ -74,6 +74,21 @@ func TestEmergency(t *testing.T) {
 	}
 }
 
+func TestConfidentialAndExpiry(t *testing.T) {
+	d := &store.Deck{Owner: "ann@example.com", LinkAccess: "viewer", Confidential: true,
+		Members:     map[string]string{"bob@example.com": "editor", "carl@example.com": "viewer"},
+		MemberUntil: map[string]time.Time{"carl@example.com": time.Now().Add(-time.Hour), "bob@example.com": time.Now().Add(time.Hour)}}
+	for email, want := range map[string]Role{"zed@example.com": None, "carl@example.com": None, "bob@example.com": Editor, "ann@example.com": Owner} {
+		if got := RoleOf(&User{Email: email}, d); got != want {
+			t.Errorf("%s: %s, want %s", email, got, want)
+		}
+	}
+	d.Confidential = false
+	if got := RoleOf(&User{Email: "carl@example.com"}, d); got != Viewer {
+		t.Errorf("expired member keeps link access: %s", got)
+	}
+}
+
 func TestParseRole(t *testing.T) {
 	for _, r := range []Role{None, Viewer, Commenter, Editor, Owner} {
 		if ParseRole(r.String()) != r {

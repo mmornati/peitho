@@ -128,6 +128,33 @@ Everybody has a GitHub account, so `--allowed-emails` or `--allowed-domains` is 
 
 The owner shares a deck from the review panel (**Share**): add people by email with a role, and optionally give a role to *everyone signed in* (everyone your domains allow): viewer or commenter. The editor role goes to named people only, since an editor publishes HTML and JavaScript that runs in every reader's browser; a deck shared with everyone as editor before 1.1 now gives them the commenter role. The list of members is shown to the deck's editors and owner only. The **Share** panel also turns the deck's chat notifications off, for confidential decks (see [notifications](review.md#notifications)). Admins manage every deck without reading it (see below). Decks published before sign-in was turned on have no owner: everyone signed in can view them, and an admin gives them to someone with `peitho admin owner`.
 
+### Confidential decks, end dates and deletion
+
+For HR, leadership or legal decks, the owner ticks **Confidential** in the **Share** panel (`"confidential": true` in the sharing API). A confidential deck:
+
+- is for named people only: it cannot be shared with *everyone signed in*;
+- never goes to chat channels, and the emails about it say what happened and link to the deck, without the text of comments or the summary of changes;
+- can be downloaded (`/raw`, the source, `get_deck` and the other source tools of MCP) by its editors and owner only;
+- shows a red **Confidential** badge to everyone who opens it.
+
+Each member can get an end date (the date field next to their role; `"memberUntil": {"bob@example.com": "2027-01-31"}`): their access ends at the end of that day. The deck itself can get one too (**Delete the deck on**, `"expiresAt"`): that day it is deleted for good.
+
+Deleting is final: there is no bin.
+
+- **The deck**: its owner or an admin, from the **Share** panel (**Delete this deck**), `peitho delete <id> --yes` or `DELETE /api/decks/<id>`. This deletes the versions, comments, edits and activity of the deck, and its encryption key.
+- **One version**, such as a file published by mistake: the owner, with `peitho delete <id> --version N --yes`.
+- **One comment thread**: its author or the owner, with `peitho delete <id> --comment N --yes`.
+
+A deleted deck's number is never given again.
+
+### Encryption at rest
+
+Set `PEITHO_MASTER_KEY` (32 bytes or more, e.g. `openssl rand -base64 48`; or `PEITHO_MASTER_KEY_FILE`) and every deck gets its own AES-256 key. The deck's versions (HTML and source) and its comments and edits are encrypted with that key (AES-GCM). The deck key is itself encrypted with the master key and kept apart from the content.
+
+A database dump, a copy of the data folder or a backup is unreadable without the master key. Deleting a deck deletes its key, so the deck can no longer be read from the live data. A backup taken before the deletion still holds the encrypted key: it stays readable for as long as you keep that backup and the master key. Decks written before the key was set are encrypted when the server starts.
+
+Deck titles, owners and members stay in clear, to list and share decks. Keep the master key out of the backups (a secret manager, Docker or Kubernetes secrets). If it is lost, the decks are lost.
+
 Comments, replies and versions carry the name of the signed-in person: the name typed in the widget is only used without sign-in.
 
 What someone without the right role gets, in the browser, the API and MCP alike:

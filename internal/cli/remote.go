@@ -111,7 +111,7 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 	if len(pos) != 0 {
 		return usageError("serve takes no positional arguments")
 	}
-	secrets, err := readSecrets("PEITHO_DATABASE_URL", "PEITHO_SESSION_KEY", "PEITHO_OIDC_CLIENT_SECRET", "PEITHO_GITHUB_CLIENT_SECRET",
+	secrets, err := readSecrets("PEITHO_DATABASE_URL", "PEITHO_SESSION_KEY", "PEITHO_MASTER_KEY", "PEITHO_OIDC_CLIENT_SECRET", "PEITHO_GITHUB_CLIENT_SECRET",
 		"PEITHO_SMTP_PASSWORD", "PEITHO_WEBHOOKS", "PEITHO_WEBHOOK_SECRET")
 	if err != nil {
 		return usageError(err.Error())
@@ -132,6 +132,18 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	defer func() { _ = st.Close() }()
+	if mk := secrets["PEITHO_MASTER_KEY"]; mk != "" {
+		if err := st.SetMasterKey([]byte(mk)); err != nil {
+			return usageError("PEITHO_MASTER_KEY: " + err.Error())
+		}
+		n, err := st.EncryptExisting()
+		if err != nil {
+			return fmt.Errorf("encrypting the decks written before PEITHO_MASTER_KEY was set: %w", err)
+		}
+		if n > 0 {
+			fmt.Fprintf(stdout, "Encrypted %d decks written before PEITHO_MASTER_KEY was set\n", n)
+		}
+	}
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
 		return err
@@ -310,6 +322,7 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	go srv.SweepExpired(ctx, 10*time.Minute) // decks whose expiry date passed
 	errc := make(chan error, 1)
 	go func() { errc <- httpSrv.Serve(ln) }()
 	select {

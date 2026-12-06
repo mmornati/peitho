@@ -118,3 +118,24 @@ test('signing out ends the session for every copy of the cookie', async ({ page,
   expect(res.status()).toBe(401);
   await other.close();
 });
+
+test('the owner marks a deck confidential', async ({ page }) => {
+  await signIn(page, 'alice@example.com', `/d/${deck}`);
+  await page.keyboard.press('c');
+  await page.locator('[data-prv="share"]').click();
+  await page.locator('[data-prv="share-confidential"]').check();
+  await expect(page.locator('[data-prv="share-status"]')).toHaveText('Saved.');
+  // Named people only, and never in chat channels.
+  await expect(page.locator('[data-prv="link-access"]')).toBeDisabled();
+  await expect(page.locator('[data-prv="link-access"]')).toHaveValue('');
+  await expect(page.locator('[data-prv="share-channels"]')).not.toBeChecked();
+  await page.reload();
+  await expect(page.locator('[data-prv="confidential"]')).toHaveText('Confidential');
+  // Back to normal for the other tests.
+  await page.keyboard.press('c');
+  await page.locator('[data-prv="share"]').click();
+  await page.locator('[data-prv="share-confidential"]').uncheck();
+  await expect(page.locator('[data-prv="share-status"]')).toHaveText('Saved.');
+  await page.locator('[data-prv="share-channels"]').check();
+  await expect(page.locator('[data-prv="share-status"]')).toHaveText('Saved.');
+});

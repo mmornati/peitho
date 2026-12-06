@@ -10,8 +10,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/mmornati/peitho/internal/audit"
 	"github.com/mmornati/peitho/internal/auth"
 	"github.com/mmornati/peitho/internal/auth/fakeidp"
 	"github.com/mmornati/peitho/internal/review"
@@ -19,8 +21,27 @@ import (
 )
 
 type authEnv struct {
-	url string
-	a   *auth.Auth
+	url   string
+	a     *auth.Auth
+	audit *syncBuffer // the audit log, one JSON line per event
+}
+
+// syncBuffer is a bytes.Buffer safe for concurrent writes.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
 }
 
 func newAuthServer(t *testing.T) *authEnv {
@@ -40,14 +61,18 @@ func newAuthServer(t *testing.T) *authEnv {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
 	t.Cleanup(ts.Close)
 	p.RedirectURIs = []string{ts.URL + "/auth/callback"}
+	out := &syncBuffer{}
+	log := audit.New(audit.Options{Out: out, Blobs: st})
 	a, err := auth.New(context.Background(), auth.Config{BaseURL: ts.URL, Issuer: idp.URL, ClientID: "peitho-test", Blobs: st,
-		AllowedDomains: []string{"example.com"}, Admins: []string{"root@example.com"}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		AllowedDomains: []string{"example.com"}, Admins: []string{"root@example.com"}, Audit: log, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err != nil {
 		t.Fatal(err)
 	}
 	mcp := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "mcp ok") })
-	h = New(&review.Service{Store: st}, slog.New(slog.NewTextHandler(io.Discard, nil)), mcp, a).Handler()
-	return &authEnv{url: ts.URL, a: a}
+	srv := New(&review.Service{Store: st}, slog.New(slog.NewTextHandler(io.Discard, nil)), mcp, a)
+	srv.Audit = log
+	h = srv.Handler()
+	return &authEnv{url: ts.URL, a: a, audit: out}
 }
 
 func (e *authEnv) token(t *testing.T, email, name string) string {
@@ -153,9 +178,9 @@ func TestRoles(t *testing.T) {
 	if _, body := call(t, "GET", api, bob, "", nil); strings.TrimSpace(body) != "[]" {
 		t.Fatalf("bob lists: %s", body)
 	}
-	// The admin sees everything.
-	if code, _ := call(t, "GET", api+"/1", root, "", nil); code != http.StatusOK {
-		t.Fatalf("admin: %d", code)
+	// The admin manages the deck but does not read it (see TestAdmin).
+	if code, _ := call(t, "GET", api+"/1", root, "", nil); code != http.StatusNotFound {
+		t.Fatalf("admin reads the deck: %d", code)
 	}
 
 	// Alice shares with Bob as commenter, and with everyone as viewer.

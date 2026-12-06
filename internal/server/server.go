@@ -15,6 +15,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/netip"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +24,7 @@ import (
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
 
 	"github.com/mmornati/peitho/internal/access"
+	"github.com/mmornati/peitho/internal/audit"
 	"github.com/mmornati/peitho/internal/auth"
 	"github.com/mmornati/peitho/internal/live"
 	"github.com/mmornati/peitho/internal/notify"
@@ -74,6 +77,14 @@ type Server struct {
 	// web fonts, videos, API calls). Off: a deck reaches nothing outside its
 	// own file, so its scripts cannot send what they show anywhere.
 	DeckNetwork bool
+	// Audit records who opened, downloaded, published or shared decks, and
+	// what admins did (nil: no audit log).
+	Audit *audit.Log
+	// TrustedProxies are the reverse proxies whose X-Forwarded-For gives the
+	// address of the client (audit log, rate limits).
+	TrustedProxies []netip.Prefix
+	// NoRateLimit turns the rate limits off.
+	NoRateLimit bool
 }
 
 // New creates a server. mcp, when not nil, is mounted on /mcp. a, when not
@@ -97,15 +108,23 @@ func (s *Server) Close() { s.live.Close() }
 
 // Handler returns the HTTP handler, protected against cross-origin requests.
 func (s *Server) Handler() http.Handler {
-	h := http.Handler(s.mux)
+	h := s.rateLimit(s.mux)
 	if s.auth != nil {
 		h = s.auth.Middleware(h)
 	}
+	h = s.withClientIP(h)
 	cop := http.NewCrossOriginProtection()
 	// The SAML identity provider posts its answer from its own site; the
 	// answer is signed and bound to the browser's pending request.
 	cop.AddInsecureBypassPattern("POST /auth/saml/acs")
 	return cop.Handler(s.logRequests(securityHeaders(h)))
+}
+
+// withClientIP puts the address of the client in the request context.
+func (s *Server) withClientIP(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(audit.WithIP(r.Context(), s.clientIP(r))))
+	})
 }
 
 // bodyTimeout bounds the time a client has to send a request body (a
@@ -159,6 +178,7 @@ func (s *Server) routes(mcp http.Handler) {
 	m.HandleFunc("POST /api/decks/{id}/presence", s.presence)
 	m.HandleFunc("GET /api/decks/{id}/sharing", s.getSharing)
 	m.HandleFunc("PUT /api/decks/{id}/sharing", s.setSharing)
+	s.adminRoutes()
 	if s.auth != nil {
 		s.auth.Routes(m)
 		if mcp != nil {
@@ -255,6 +275,7 @@ func (s *Server) viewDeck(w http.ResponseWriter, r *http.Request) {
 	if n == 0 {
 		n = d.Latest()
 	}
+	s.Audit.Record(r.Context(), audit.Event{Action: audit.DeckView, Deck: id, Version: n})
 	cfg, _ := json.Marshal(map[string]any{
 		"deck": id, "version": n, "latest": d.Latest(), "title": d.Title,
 		"api": fmt.Sprintf("/api/decks/%d", id), "base": fmt.Sprintf("/d/%d", id),
@@ -332,6 +353,7 @@ func (s *Server) rawDeck(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	s.Audit.Record(r.Context(), audit.Event{Action: audit.DeckDownload, Deck: id, Version: n})
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=\"deck-%d-v%d.html\"", id, n))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -376,6 +398,7 @@ func (s *Server) getSource(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	s.Audit.Record(r.Context(), audit.Event{Action: audit.DeckSource, Deck: id, Version: n})
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"deck-%d-v%d.zip\"", id, n))
@@ -436,6 +459,7 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Info("published", "deck", res.Deck.ID, "version", res.Version, "title", logSafe(res.Deck.Title))
+	s.Audit.Record(r.Context(), audit.Event{Action: audit.DeckPublish, Deck: res.Deck.ID, Version: res.Version})
 	writeJSON(w, http.StatusCreated, res)
 }
 
@@ -643,7 +667,25 @@ func (s *Server) setSharing(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.log.Info("sharing changed", "deck", d.ID, "by", logSafe(emailOf(access.FromContext(r.Context()))), "members", len(members))
+	s.Audit.Record(r.Context(), audit.Event{Action: audit.DeckShare, Deck: d.ID, Detail: sharingSummary(members, link, out.NoChannels)})
 	writeJSON(w, http.StatusOK, sharing{Owner: out.Owner, Members: members, LinkAccess: out.LinkAccess, NoChannels: &out.NoChannels, Role: access.Owner.String()})
+}
+
+// sharingSummary describes a sharing for the audit log.
+func sharingSummary(members map[string]string, link string, noChannels bool) string {
+	names := make([]string, 0, len(members))
+	for e, r := range members {
+		names = append(names, e+"="+r)
+	}
+	sort.Strings(names)
+	out := "members: " + strings.Join(names, ", ")
+	if link != "" {
+		out += "; everyone signed in: " + link
+	}
+	if noChannels {
+		out += "; no chat notifications"
+	}
+	return out
 }
 
 // ---- helpers

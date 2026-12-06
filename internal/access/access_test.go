@@ -2,6 +2,7 @@ package access
 
 import (
 	"testing"
+	"time"
 
 	"github.com/mmornati/peitho/internal/store"
 )
@@ -13,7 +14,8 @@ func TestRoleOf(t *testing.T) {
 		want Role
 	}{
 		{nil, Owner},
-		{&User{Email: "x@example.com", Admin: true}, Owner},
+		{&User{Email: "x@example.com", Admin: true}, None}, // admins manage decks without reading them
+		{&User{Email: "x@example.com", Admin: true, AdminReadAll: true}, Owner},
 		{&User{Email: "ann@example.com"}, Owner},
 		{&User{Email: "BOB@example.com"}, Commenter},
 		{&User{Email: "eve@example.com"}, None}, // a member can never be owner
@@ -45,6 +47,30 @@ func TestRoleOf(t *testing.T) {
 	legacy := &store.Deck{}
 	if got := RoleOf(&User{Email: "zed@example.com"}, legacy); got != Viewer {
 		t.Errorf("legacy deck: got %s", got)
+	}
+}
+
+func TestEmergency(t *testing.T) {
+	now := time.Now()
+	d := &store.Deck{Owner: "ann@example.com", Emergency: []store.Grant{
+		{Email: "Root@example.com", Until: now.Add(time.Hour)},
+		{Email: "old@example.com", Until: now.Add(-time.Minute)},
+	}}
+	for _, c := range []struct {
+		u    *User
+		want Role
+	}{
+		{&User{Email: "root@example.com", Admin: true}, Owner},
+		{&User{Email: "old@example.com", Admin: true}, None},   // ended
+		{&User{Email: "root@example.com"}, None},               // no longer an admin
+		{&User{Email: "other@example.com", Admin: true}, None}, // someone else's access
+	} {
+		if got := RoleOf(c.u, d); got != c.want {
+			t.Errorf("RoleOf(%+v) = %s, want %s", c.u, got, c.want)
+		}
+	}
+	if !CanManage(&User{Email: "x@example.com", Admin: true}, d) || !CanManage(&User{Email: "ann@example.com"}, d) || CanManage(&User{Email: "bob@example.com"}, d) {
+		t.Error("CanManage")
 	}
 }
 

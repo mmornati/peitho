@@ -359,12 +359,12 @@ func (a *Auth) samlACS(w http.ResponseWriter, r *http.Request) {
 		a.page(w, http.StatusForbidden, "Sign-in failed", "The identity provider's answer is not valid.", "/auth/login")
 		return
 	}
-	email, name := samlIdentity(assertion)
-	if email == "" {
+	id := samlIdentity(assertion)
+	if id.Email == "" {
 		a.page(w, http.StatusForbidden, "Sign-in failed", "The identity provider did not share an email address. Ask its administrator to release the email attribute.", "")
 		return
 	}
-	a.signIn(w, r, email, name, p.Next)
+	a.signIn(w, r, id, p.Next)
 }
 
 // setSAMLCookie keeps the pending request across the identity provider. The
@@ -405,9 +405,36 @@ var (
 	samlSurAttrs   = []string{"sn", "surname", "lastname", "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname", "urn:oid:2.5.4.4"}
 )
 
+// samlObjectIDAttrs carry an identifier of the account that never changes
+// (Entra ID).
+var samlObjectIDAttrs = []string{"http://schemas.microsoft.com/identity/claims/objectidentifier", "objectid", "oid"}
+
 // samlIdentity finds the email and the display name in an assertion: from
-// the usual attributes, else from a NameID that is an email address.
-func samlIdentity(as *saml.Assertion) (email, name string) {
+// the usual attributes, else from a NameID that is an email address. The
+// subject is the object id of the account, or a persistent NameID; it stays
+// empty with transient NameIDs, which change at every sign-in.
+func samlIdentity(as *saml.Assertion) identity {
+	email, name := samlNames(as)
+	id := identity{Email: email, Name: name}
+	if as.Issuer.Value != "" {
+		id.Issuer = as.Issuer.Value
+	}
+	for _, st := range as.AttributeStatements {
+		for _, at := range st.Attributes {
+			for _, k := range samlObjectIDAttrs {
+				if strings.EqualFold(at.Name, k) && len(at.Values) > 0 && id.Subject == "" {
+					id.Subject = "oid:" + strings.TrimSpace(at.Values[0].Value)
+				}
+			}
+		}
+	}
+	if id.Subject == "" && as.Subject != nil && as.Subject.NameID != nil && as.Subject.NameID.Format == string(saml.PersistentNameIDFormat) {
+		id.Subject = as.Subject.NameID.Value
+	}
+	return id
+}
+
+func samlNames(as *saml.Assertion) (email, name string) {
 	vals := map[string]string{}
 	for _, st := range as.AttributeStatements {
 		for _, at := range st.Attributes {

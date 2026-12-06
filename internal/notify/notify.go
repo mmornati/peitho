@@ -29,6 +29,10 @@ const (
 	KindReply   = "reply"   // a reply on a comment thread
 	KindStatus  = "status"  // a comment resolved or reopened
 	KindVersion = "version" // a new version of a deck
+	// KindEmergency: an admin opened the deck's content (emails to its owner only).
+	KindEmergency = "emergency"
+	// KindOwner: an admin gave the deck to someone else (emails only).
+	KindOwner = "owner"
 )
 
 // Event is something that happened on a deck.

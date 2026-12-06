@@ -51,7 +51,7 @@ func (s *Server) liveEvents(w http.ResponseWriter, r *http.Request) {
 			_, err = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", m.Type, m.Data)
 		case <-ping.C:
 			// Access may have been taken away since the stream started.
-			if !s.stillViewer(u, d.ID) {
+			if !s.stillViewer(r, u, d.ID) {
 				return
 			}
 			_, err = fmt.Fprint(w, ": ping\n\n")
@@ -110,11 +110,13 @@ func (s *Server) presence(w http.ResponseWriter, r *http.Request) {
 
 // stillViewer tells whether u may still see a deck: the deck was not
 // unshared, and the account is still allowed on the server.
-func (s *Server) stillViewer(u *access.User, deckID int) bool {
+func (s *Server) stillViewer(r *http.Request, u *access.User, deckID int) bool {
 	if s.auth == nil || u == nil {
 		return true
 	}
-	if !s.auth.Allowed(u.Email) {
+	// The session or token may have been revoked, the account removed
+	// from the allowed list, an emergency access may have ended.
+	if u = s.auth.UserFromRequest(r); u == nil {
 		return false
 	}
 	d, err := s.svc.Store.Deck(deckID)

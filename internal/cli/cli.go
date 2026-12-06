@@ -40,6 +40,9 @@ Usage:
                                             Download a published deck's source
   peitho diff [deck-id] [--from N] [--to N] [--stat|--json]
                                             Show what changed between two versions
+  peitho activity <deck-id>                 Who opened, downloaded, published or shared a deck
+  peitho admin <decks|owner|emergency|sessions|revoke|unlink> ...
+                                            Manage decks and people (server administrators)
   peitho version                            Print the version
 
 Run "peitho <command> -h" for the flags of a command.
@@ -87,6 +90,10 @@ func Run(args []string, stdout, stderr io.Writer, version string) int {
 		err = cmdLogin(args[1:], stdout)
 	case "logout":
 		err = cmdLogout(args[1:], stdout)
+	case "admin":
+		err = cmdAdmin(args[1:], stdout)
+	case "activity":
+		err = cmdActivity(args[1:], stdout)
 	case "version", "--version", "-v":
 		fmt.Fprintf(stdout, "peitho %s\n", version)
 	case "help", "-h", "--help":

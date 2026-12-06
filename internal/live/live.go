@@ -126,6 +126,9 @@ func (h *Hub) publishLocked(deck int, m Message) {
 // Notify implements notify.Notifier: review events go to the deck's
 // subscribers, without the recipients' addresses.
 func (h *Hub) Notify(e notify.Event) {
+	if e.Kind == notify.KindEmergency || e.Kind == notify.KindOwner {
+		return // for the owner only, by email
+	}
 	e.Recipients = nil
 	if e.Time.IsZero() {
 		e.Time = h.now().UTC()

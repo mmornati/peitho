@@ -104,3 +104,17 @@ test('everyone signed in can view once link access is on', async ({ page, browse
   await expect(carol.locator('[data-prv="reply"]')).toHaveCount(0);
   await carol.close();
 });
+
+test('signing out ends the session for every copy of the cookie', async ({ page, browser }) => {
+  await signIn(page, 'bob@example.com', '/');
+  await expect(page.locator('[data-me]')).toHaveText('bob@example.com');
+  const copy = (await page.context().cookies()).filter((c) => c.name === 'peitho_session');
+  expect(copy).toHaveLength(1);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  // Someone who kept the cookie is not signed in any more.
+  const other = await browser.newContext();
+  await other.addCookies(copy);
+  const res = await other.request.get(`${ssoServer}/api/decks`);
+  expect(res.status()).toBe(401);
+  await other.close();
+});

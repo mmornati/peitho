@@ -51,7 +51,8 @@ func TestAccessMatrix(t *testing.T) {
 		{"commenter", e.token(t, "colin@example.com", "Colin"), commenter},
 		{"editor", e.token(t, "edith@example.com", "Edith"), editor},
 		{"owner", owner, own},
-		{"admin", e.token(t, "root@example.com", "Root"), own},
+		// Admins manage decks without reading them (see TestAdmin).
+		{"admin", e.token(t, "root@example.com", "Root"), none},
 	}
 	jsonBody := func(s string) func() (string, string) {
 		return func() (string, string) { return "application/json", s }

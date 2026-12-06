@@ -16,13 +16,14 @@ const (
 	KindCLI     = "cli"     // personal token for the peitho CLI (peitho login)
 	KindAccess  = "access"  // OAuth access token (MCP clients)
 	KindRefresh = "refresh" // OAuth refresh token
+	KindSession = "session" // browser session (its id is in the session cookie)
 )
 
-var prefixes = map[string]string{KindCLI: "ptc_", KindAccess: "pta_", KindRefresh: "ptr_"}
+var prefixes = map[string]string{KindCLI: "ptc_", KindAccess: "pta_", KindRefresh: "ptr_", KindSession: "pts_"}
 
 // Token is a stored token. Only the SHA-256 of the raw value is kept.
 type Token struct {
-	Hash      string    `json:"hash"`
+	Hash      string    `json:"hash,omitempty"`
 	Kind      string    `json:"kind"`
 	Email     string    `json:"email"`
 	Name      string    `json:"name,omitempty"`

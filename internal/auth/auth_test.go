@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mmornati/peitho/internal/access"
 	"github.com/mmornati/peitho/internal/auth/fakeidp"
@@ -23,6 +24,7 @@ type env struct {
 	srv    *httptest.Server
 	idp    *httptest.Server
 	client *http.Client // browser: cookies, no redirects followed automatically
+	p      *fakeidp.Provider
 }
 
 func newEnv(t *testing.T, cfg Config) *env {
@@ -54,7 +56,7 @@ func newEnv(t *testing.T, cfg Config) *env {
 		w.WriteHeader(http.StatusUnauthorized)
 	})
 	jar, _ := cookiejar.New(nil)
-	return &env{a: a, srv: srv, idp: idp, client: &http.Client{Jar: jar}}
+	return &env{a: a, srv: srv, idp: idp, client: &http.Client{Jar: jar}, p: p}
 }
 
 // signIn runs the browser sign-in through the fake provider.
@@ -300,5 +302,88 @@ func TestAllowedListIsRequired(t *testing.T) {
 	}
 	if u := only.User("someone@gmail.com"); u != nil {
 		t.Errorf("User of a refused account = %+v, want nil", u)
+	}
+}
+
+func (e *env) whoami(t *testing.T, cookie string) int {
+	t.Helper()
+	req, _ := http.NewRequest("GET", e.srv.URL+"/whoami", nil)
+	if cookie != "" {
+		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: cookie})
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	return res.StatusCode
+}
+
+func (e *env) sessionCookie(t *testing.T) string {
+	t.Helper()
+	u, _ := url.Parse(e.srv.URL)
+	for _, c := range e.client.Jar.Cookies(u) {
+		if c.Name == sessionCookie {
+			return c.Value
+		}
+	}
+	t.Fatal("no session cookie")
+	return ""
+}
+
+func TestSessionsAreKeptOnTheServer(t *testing.T) {
+	e := newEnv(t, Config{AllowedDomains: []string{"example.com"}})
+	_ = body(t, e.signIn(t, "alice@example.com", "/whoami"))
+	copied := e.sessionCookie(t)
+	if e.whoami(t, copied) != http.StatusOK {
+		t.Fatal("session cookie not accepted")
+	}
+	// Signing out ends the session for every copy of the cookie.
+	res, _ := e.client.Post(e.srv.URL+"/auth/logout", "", nil)
+	_ = res.Body.Close()
+	if code := e.whoami(t, copied); code != http.StatusUnauthorized {
+		t.Fatalf("copied cookie after sign-out: %d", code)
+	}
+	// An admin revokes everything of a person.
+	_ = body(t, e.signIn(t, "alice@example.com", "/whoami"))
+	copied = e.sessionCookie(t)
+	if _, err := e.a.IssueCLIToken("alice@example.com", "Alice"); err != nil {
+		t.Fatal(err)
+	}
+	list, err := e.a.Sessions("Alice@example.com")
+	if err != nil || len(list) != 2 {
+		t.Fatalf("sessions: %v %+v", err, list)
+	}
+	if n, err := e.a.RevokeUser("alice@example.com"); err != nil || n != 2 {
+		t.Fatalf("revoke: %d %v", n, err)
+	}
+	if code := e.whoami(t, copied); code != http.StatusUnauthorized {
+		t.Fatalf("after revocation: %d", code)
+	}
+	// Sessions are short by default.
+	if e.a.cfg.SessionTTL != DefaultSessionTTL || DefaultSessionTTL > 24*time.Hour {
+		t.Fatalf("session TTL %s", e.a.cfg.SessionTTL)
+	}
+}
+
+func TestEmailIsBoundToItsAccount(t *testing.T) {
+	e := newEnv(t, Config{AllowedDomains: []string{"example.com"}})
+	_ = body(t, e.signIn(t, "alice@example.com", "/whoami"))
+	res, _ := e.client.Post(e.srv.URL+"/auth/logout", "", nil)
+	_ = res.Body.Close()
+	// Another account of the provider shows up with Alice's address (a
+	// multi-tenant provider, or an address that changed hands).
+	e.p.SetSubject("alice@example.com", "someone-else")
+	res = e.signIn(t, "alice@example.com", "/whoami")
+	if got := body(t, res); res.StatusCode != http.StatusForbidden || !strings.Contains(got, "already linked") {
+		t.Fatalf("other account: %d %s", res.StatusCode, got)
+	}
+	// The admin confirms the change of account.
+	if ok, err := e.a.Unlink("alice@example.com"); !ok || err != nil {
+		t.Fatalf("unlink: %v %v", ok, err)
+	}
+	res = e.signIn(t, "alice@example.com", "/whoami")
+	if got := body(t, res); res.StatusCode != http.StatusOK || got != "alice@example.com" {
+		t.Fatalf("after unlink: %d %s", res.StatusCode, got)
 	}
 }

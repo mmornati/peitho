@@ -269,6 +269,11 @@ func item(ev Event) emailItem {
 		if ev.DiffURL != "" {
 			it.Link, it.LinkText = ev.DiffURL, "See the changes"
 		}
+	case KindEmergency:
+		it.Icon, it.What = "🔓", "opened this deck with an emergency admin access (1 hour), giving the reason below"
+	case KindOwner:
+		it.Icon, it.What = "🔑", "gave this deck to "+ev.Body
+		it.Body = ""
 	default:
 		it.Icon, it.What = "•", ev.Kind
 	}

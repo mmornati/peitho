@@ -16,6 +16,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
 	"github.com/mmornati/peitho/internal/access"
+	"github.com/mmornati/peitho/internal/audit"
 )
 
 // authCode is a pending OAuth authorization code (kept in memory).
@@ -69,6 +70,7 @@ func (a *Auth) revoke(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.log.Info("token revoked", "email", t.Email, "kind", t.Kind)
+		a.audit.Record(r.Context(), audit.Event{Action: audit.TokenRevoked, Actor: t.Email, Detail: t.Kind})
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
@@ -258,6 +260,7 @@ func (a *Auth) approve(w http.ResponseWriter, r *http.Request) {
 	q.Set("iss", a.base)
 	to.RawQuery = q.Encode()
 	a.log.Info("mcp client authorized", "email", u.Email, "client", req.client.ID)
+	a.audit.Record(r.Context(), audit.Event{Action: audit.TokenIssued, Detail: "MCP client " + req.client.Name + " (" + req.client.ID + "), redirect " + req.redirect})
 	http.Redirect(w, r, to.String(), http.StatusFound) //nolint:gosec // G710: a redirect URI registered by the client and checked by parseAuthRequest
 }
 
@@ -344,7 +347,9 @@ func (a *Auth) UserFromTokenInfo(ti *auth.TokenInfo) *access.User {
 		return nil
 	}
 	name, _ := ti.Extra["name"].(string)
-	return a.user(ti.UserID, name)
+	u := a.user(ti.UserID, name)
+	u.Via = "mcp"
+	return u
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

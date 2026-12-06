@@ -15,7 +15,6 @@ import (
 const (
 	sessionCookie = "peitho_session"
 	loginCookie   = "peitho_login"
-	sessionTTL    = 7 * 24 * time.Hour
 	loginTTL      = 10 * time.Minute
 )
 
@@ -49,8 +48,11 @@ func (s signer) mac(payload string) string {
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
-// session is the content of the session cookie.
+// session is the content of the session cookie. ID is a session token
+// kept on the server: removing it (sign-out, revocation by an admin) ends
+// the session even if someone kept a copy of the cookie.
 type session struct {
+	ID      string `json:"i"`
 	Email   string `json:"e"`
 	Name    string `json:"n,omitempty"`
 	Expires int64  `json:"x"`
@@ -84,7 +86,11 @@ func (a *Auth) readSession(r *http.Request) *session {
 		return nil
 	}
 	var s session
-	if err := a.sign.decode(c.Value, &s); err != nil || time.Now().Unix() > s.Expires || s.Email == "" {
+	if err := a.sign.decode(c.Value, &s); err != nil || time.Now().Unix() > s.Expires || s.Email == "" || s.ID == "" {
+		return nil
+	}
+	t, err := a.tokens.lookup(s.ID, KindSession)
+	if err != nil || t.Email != s.Email {
 		return nil
 	}
 	return &s

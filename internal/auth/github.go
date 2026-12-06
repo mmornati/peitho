@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -49,13 +50,14 @@ func (a *Auth) setupGitHub() {
 
 // identity returns the primary verified email and the name of the account
 // that granted tok.
-func (g *githubSP) identity(ctx context.Context, tok *oauth2.Token) (email, name string, err error) {
+func (g *githubSP) identity(ctx context.Context, tok *oauth2.Token) (identity, error) {
 	var user struct {
+		ID    int64  `json:"id"`
 		Login string `json:"login"`
 		Name  string `json:"name"`
 	}
 	if err := g.get(ctx, tok, "/user", &user); err != nil {
-		return "", "", err
+		return identity{}, err
 	}
 	var emails []struct {
 		Email    string `json:"email"`
@@ -63,18 +65,22 @@ func (g *githubSP) identity(ctx context.Context, tok *oauth2.Token) (email, name
 		Verified bool   `json:"verified"`
 	}
 	if err := g.get(ctx, tok, "/user/emails", &emails); err != nil {
-		return "", "", err
+		return identity{}, err
 	}
 	for _, e := range emails {
 		if e.Primary && e.Verified && e.Email != "" {
-			name = user.Name
+			name := user.Name
 			if strings.TrimSpace(name) == "" {
 				name = user.Login
 			}
-			return e.Email, name, nil
+			id := identity{Email: e.Email, Name: name, Issuer: g.api}
+			if user.ID != 0 {
+				id.Subject = strconv.FormatInt(user.ID, 10)
+			}
+			return id, nil
 		}
 	}
-	return "", "", errors.New("your GitHub account has no verified primary email address: verify it in GitHub's settings, then sign in again")
+	return identity{}, errors.New("your GitHub account has no verified primary email address: verify it in GitHub's settings, then sign in again")
 }
 
 func (g *githubSP) get(ctx context.Context, tok *oauth2.Token, path string, out any) error {

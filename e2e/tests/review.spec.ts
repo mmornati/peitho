@@ -18,7 +18,7 @@ async function openReview(page: Page, hash = '#/2') {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(`${server}/d/${deck}${hash}`);
-  await expect(page.locator('body')).toHaveAttribute('data-pt-ready', 'true');
+  await expect(page.frameLocator('#prv-deck').locator('body')).toHaveAttribute('data-pt-ready', 'true');
   await expect(page.locator('.prv-toggle')).toBeVisible();
   return errors;
 }
@@ -30,14 +30,14 @@ test('dashboard lists the published deck', async ({ page }) => {
 
 test('the review mode opens a side panel and keeps the deck usable', async ({ page }) => {
   const errors = await openReview(page);
-  const before = await page.locator('.pt-slide.is-active').boundingBox();
+  const before = await page.frameLocator('#prv-deck').locator('.pt-slide.is-active').boundingBox();
   await page.keyboard.press('c');
   await expect(page.locator('.prv-panel')).toBeVisible();
-  const after = await page.locator('.pt-slide.is-active').boundingBox();
+  const after = await page.frameLocator('#prv-deck').locator('.pt-slide.is-active').boundingBox();
   expect(after!.x + after!.width).toBeLessThanOrEqual(1280 - 360 + 1);
   expect(after!.width).toBeLessThan(before!.width + 1);
   await page.keyboard.press('ArrowRight');
-  await expect(page.locator('.pt-counter')).toHaveText('3 / 8');
+  await expect(page.frameLocator('#prv-deck').locator('.pt-counter')).toHaveText('3 / 8');
   expect(errors).toEqual([]);
 });
 
@@ -47,20 +47,20 @@ test('a reviewer comments on an element, replies and resolves', async ({ page, r
   await page.locator('.prv-name').fill('Marco');
   await page.locator('.prv-name').dispatchEvent('change');
 
-  await page.locator('.pt-slide.is-active [data-sid="why.h1"]').click();
+  await page.frameLocator('#prv-deck').locator('.pt-slide.is-active [data-sid="why.h1"]').click();
   const pop = page.locator('.prv-pop');
   await expect(pop).toBeVisible();
   await expect(pop.locator('.prv-sid')).toHaveText('why.h1');
   await pop.locator('textarea').fill('Title is too generic');
   // Typing must not move the deck.
-  await expect(page.locator('.pt-counter')).toHaveText('2 / 8');
+  await expect(page.frameLocator('#prv-deck').locator('.pt-counter')).toHaveText('2 / 8');
   await pop.locator('[data-prv=submit-comment]').click();
   await expect(pop).toBeHidden();
 
   const thread = page.locator('.prv-thread').filter({ hasText: 'Title is too generic' });
   await expect(thread).toBeVisible();
   await expect(thread).toContainText('Marco');
-  await expect(page.locator('[data-sid="why.h1"]')).toHaveAttribute('data-prv-count', '1');
+  await expect(page.frameLocator('#prv-deck').locator('[data-sid="why.h1"]')).toHaveAttribute('data-prv-count', '1');
   await expect(page.locator('.prv-count')).toHaveText('1');
 
   const comments = await (await request.get(`${api}/comments`)).json();
@@ -73,20 +73,20 @@ test('a reviewer comments on an element, replies and resolves', async ({ page, r
 
   await thread.locator('[data-prv=resolve]').click();
   await expect(page.locator('.prv-thread.is-resolved').filter({ hasText: 'Title is too generic' })).toBeVisible();
-  await expect(page.locator('[data-sid="why.h1"]')).not.toHaveAttribute('data-prv-count', /.*/);
+  await expect(page.frameLocator('#prv-deck').locator('[data-sid="why.h1"]')).not.toHaveAttribute('data-prv-count', /.*/);
 });
 
 test('a reviewer edits text inline and it is recorded as a pending edit', async ({ page, request }) => {
   await openReview(page, '#/1');
   await page.keyboard.press('c');
-  const target = page.locator('.pt-slide.is-active [data-sid="cover.p1"]');
+  const target = page.frameLocator('#prv-deck').locator('.pt-slide.is-active [data-sid="cover.p1"]');
   await target.click();
   await page.locator('[data-prv=edit-text]').click();
   await expect(target).toHaveAttribute('contenteditable', 'true');
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.type('Slides as code for humans and agents');
   // Typing in the slide must not navigate.
-  await expect(page.locator('.pt-counter')).toHaveText('1 / 8');
+  await expect(page.frameLocator('#prv-deck').locator('.pt-counter')).toHaveText('1 / 8');
   await page.locator('[data-prv=save-edit]').click();
 
   const edit = page.locator('.prv-edit').filter({ hasText: 'for humans and agents' });
@@ -113,7 +113,7 @@ test('the "all slides" scope lists open comments of other slides and jumps to th
   const thread = page.locator('.prv-thread').filter({ hasText: 'Add contact details' });
   await expect(thread).toBeVisible();
   await thread.locator('.prv-link').click();
-  await expect(page.locator('.pt-slide.is-active')).toHaveAttribute('data-slide-id', 'thanks');
+  await expect(page.frameLocator('#prv-deck').locator('.pt-slide.is-active')).toHaveAttribute('data-slide-id', 'thanks');
 });
 
 test('the downloadable deck has no review widget', async ({ request }) => {

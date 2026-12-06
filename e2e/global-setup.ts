@@ -79,6 +79,8 @@ export const mailbox = 'http://127.0.0.1:8792';
 
 /** One SSO deck per browser project, owned by alice@example.com. */
 export const ssoDecks: Record<string, number> = { chromium: 1, firefox: 2, webkit: 3 };
+/** The deck published after those, whose script tries to use the reader's session. */
+export const ssoTrapDeck = Object.keys(ssoDecks).length + 1;
 
 /**
  * Starts a fake OpenID Connect provider and "peitho serve" with sign-in on,
@@ -141,6 +143,8 @@ async function startSSOServer(peitho: string, deck: string) {
   for (let i = 0; i < Object.keys(ssoDecks).length; i++) {
     execFileSync(peitho, ['publish', deck, '--server', ssoServer, '--new', '-m', 'e2e'], { stdio: 'inherit', env });
   }
+  // A deck whose script tries to use the reader's session (see isolation.spec.ts).
+  execFileSync(peitho, ['publish', resolve(__dirname, 'fixtures', 'trap', 'slides.md'), '--server', ssoServer, '--new', '-m', 'trap'], { stdio: 'inherit', env });
   return async () => {
     proc.kill();
     idp.kill();

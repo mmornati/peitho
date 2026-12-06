@@ -1,11 +1,17 @@
 /* Peitho review widget: comment on any element, edit text inline, reply and resolve.
-   Injected by the review server; never part of the built deck file. */
+   Served by the review server in the page around the deck; never part of the
+   built deck file. The deck runs in a sandboxed frame with an opaque origin:
+   its scripts cannot reach the review API nor this page. The bridge script in
+   the frame (bridge.js) reports the current slide and the element picked, and
+   applies marks and inline edits; its messages may be forged by the deck. */
 (function () {
   "use strict";
-  var cfg = window.PEITHO_REVIEW;
-  if (!cfg || !window.peitho) return;
+  var cfgNode = document.getElementById("peitho-review");
+  var frame = document.getElementById("prv-deck");
+  if (!cfgNode || !frame) return;
+  var cfg = JSON.parse(cfgNode.textContent);
 
-  var state = { on: false, all: false, comments: [], edits: [], sig: "", sharing: false };
+  var state = { on: false, all: false, comments: [], edits: [], sig: "", sharing: false, slide: "", slides: [], ready: false };
   var nameKey = "peitho.reviewer";
   // Without sign-in (cfg.auth false) everyone may do everything.
   var ROLES = { none: 0, viewer: 1, commenter: 2, editor: 3, owner: 4 };
@@ -47,9 +53,29 @@
     return d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) + " " + d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
   }
 
-  function activeSlide() { return window.peitho.slide(); }
-  function slideId() { return activeSlide().getAttribute("data-slide-id"); }
-  function blockText(node) { return (node.innerText || node.textContent || "").trim(); }
+  function slideId() { return state.slide; }
+  function str(v, max) { return typeof v === "string" ? v.slice(0, max) : ""; }
+  function num(v) { return typeof v === "number" && isFinite(v) ? v : 0; }
+
+  // ---- the deck frame
+  function post(msg) {
+    // The frame has an opaque origin: "*" is the only target that reaches
+    // it, and the messages carry nothing secret (review state and marks).
+    if (frame.contentWindow) frame.contentWindow.postMessage(msg, "*");
+  }
+  // The slide asked for in the address ("#/3" or "#/<slide id>") is sent to
+  // the frame once it is ready, as one of the slide ids it announced: the
+  // frame URL never carries anything from the address.
+  var startSlide = location.hash.replace(/^#\/?/, "");
+  try { startSlide = decodeURIComponent(startSlide); } catch (e) { startSlide = ""; }
+  function startTarget() {
+    if (/^\d+$/.test(startSlide)) return state.slides[parseInt(startSlide, 10) - 1] || "";
+    return state.slides.indexOf(startSlide) >= 0 ? startSlide : "";
+  }
+  // Built from numbers only, so that nothing read from the page can turn the
+  // frame address into something else.
+  frame.src = "/d/" + (Number(cfg.deck) | 0) + "/frame?v=" + (Number(cfg.version) | 0);
+  frame.addEventListener("load", function () { frame.focus(); });
 
   // ---- toolbar
   var toggleBtn = el("button", { type: "button", class: "prv-toggle", "data-prv": "toggle", title: "Review mode (C)", onclick: function () { setOn(!state.on); } }, ["Review"]);
@@ -91,95 +117,117 @@
 
   // ---- popover
   var pop = null;
-  function closePop() {
+  function closePop(keepFrame) {
     if (!pop) return;
-    if (pop.editing) { pop.target.contentEditable = "false"; pop.target.innerHTML = pop.originalHTML; }
-    pop.target.classList.remove("prv-selected");
     pop.node.remove();
     pop = null;
+    if (!keepFrame) post({ type: "deselect" });
   }
 
-  function openPop(target) {
-    closePop();
-    var sid = target.getAttribute("data-sid");
+  function openPop(sel) {
+    closePop(true);
+    var sid = sel.sid;
     var text = el("textarea", { class: "prv-input", rows: "3", placeholder: "Comment on this element…", "aria-label": "Comment" });
     var status = el("div", { class: "prv-status" });
     var commentBtn = el("button", { type: "button", class: "prv-primary", "data-prv": "submit-comment" }, ["Comment"]);
     var editBtn = el("button", { type: "button", "data-prv": "edit-text" }, ["Edit text"]);
-    var cancelBtn = el("button", { type: "button", "data-prv": "cancel", onclick: closePop }, ["Cancel"]);
+    var cancelBtn = el("button", { type: "button", "data-prv": "cancel", onclick: function () { closePop(); } }, ["Cancel"]);
     var node = el("div", { class: "prv-pop", role: "dialog", "aria-label": "Comment on " + sid }, [
       el("div", { class: "prv-sid", text: sid }), text, el("div", { class: "prv-actions" }, [commentBtn, editBtn, cancelBtn]), status
     ]);
     document.body.appendChild(node);
-    var r = target.getBoundingClientRect();
-    var top = Math.min(r.bottom + 8, window.innerHeight - 190);
-    var left = Math.min(Math.max(8, r.left), window.innerWidth - 340 - (state.on ? 340 : 0));
+    var f = frame.getBoundingClientRect();
+    var top = Math.min(f.top + sel.rect.bottom + 8, window.innerHeight - 190);
+    var left = Math.min(Math.max(8, f.left + sel.rect.left), window.innerWidth - 340 - (state.on ? 340 : 0));
     node.style.top = Math.max(8, top) + "px";
     node.style.left = Math.max(8, left) + "px";
-    target.classList.add("prv-selected");
-    pop = { node: node, target: target, editing: false, originalHTML: target.innerHTML, before: blockText(target) };
+    pop = { node: node, sid: sid, slide: sel.slide, quote: sel.quote, editing: false, status: status, button: commentBtn };
     text.focus();
 
     commentBtn.addEventListener("click", function () {
-      if (pop.editing) return saveEdit();
+      if (pop.editing) { post({ type: "edit-get" }); return; }
       var body = text.value.trim();
       if (!body) { status.textContent = "Write a comment first."; return; }
       commentBtn.disabled = true;
-      api("POST", "/comments", { version: cfg.version, slide: slideId(), sid: sid, quote: pop.before.slice(0, 300), body: body, author: me() })
+      api("POST", "/comments", { version: cfg.version, slide: pop.slide || slideId(), sid: sid, quote: pop.quote, body: body, author: me() })
         .then(function () { closePop(); refresh(true); })
         .catch(function (e) { status.textContent = e.message; commentBtn.disabled = false; });
     });
 
     editBtn.addEventListener("click", function () {
-      if (pop.editing) { closePop(); return; }
+      if (pop.editing) { post({ type: "edit-cancel" }); closePop(); return; }
       pop.editing = true;
       text.style.display = "none";
       commentBtn.textContent = "Save edit";
       commentBtn.setAttribute("data-prv", "save-edit");
       editBtn.textContent = "Discard";
       status.textContent = "Edit the text directly on the slide, then save.";
-      target.contentEditable = "true";
-      target.focus();
+      post({ type: "edit-start" });
+      frame.focus();
     });
-
-    function saveEdit() {
-      var after = blockText(target);
-      if (after === pop.before) { status.textContent = "Nothing changed."; return; }
-      commentBtn.disabled = true;
-      api("POST", "/edits", { version: cfg.version, slide: slideId(), sid: sid, before: pop.before, after: after, author: me() })
-        .then(function () {
-          target.contentEditable = "false";
-          target.classList.add("prv-edited");
-          pop.editing = false;
-          pop.originalHTML = target.innerHTML;
-          closePop();
-          refresh(true);
-        })
-        .catch(function (e) { status.textContent = e.message; commentBtn.disabled = false; });
-    }
   }
 
-  // ---- interactions on the deck
-  document.addEventListener("mouseover", function (e) {
-    if (!state.on || pop) return;
-    var t = e.target.closest && e.target.closest(".pt-slide.is-active [data-sid]");
-    document.querySelectorAll(".prv-hover").forEach(function (n) { if (n !== t) n.classList.remove("prv-hover"); });
-    if (t) t.classList.add("prv-hover");
+  // The frame answered "edit-get" with the edited text.
+  function saveEdit(m) {
+    if (!pop || !pop.editing || m.sid !== pop.sid) return;
+    var before = str(m.before, 5000), after = str(m.after, 5000);
+    if (after === before) { pop.status.textContent = "Nothing changed."; return; }
+    pop.button.disabled = true;
+    api("POST", "/edits", { version: cfg.version, slide: pop.slide || slideId(), sid: pop.sid, before: before, after: after, author: me() })
+      .then(function () {
+        post({ type: "edit-saved" });
+        closePop();
+        refresh(true);
+      })
+      .catch(function (e) { if (pop) { pop.status.textContent = e.message; pop.button.disabled = false; } });
+  }
+
+  // ---- messages from the deck frame (untrusted: the deck may send them too)
+  window.addEventListener("message", function (e) {
+    if (e.source !== frame.contentWindow || !e.data || typeof e.data !== "object") return;
+    var m = e.data;
+    switch (m.type) {
+      case "ready":
+        state.ready = true;
+        state.slides = Array.isArray(m.slides) ? m.slides.slice(0, 2000).map(function (x) { return str(x, 200); }) : [];
+        var target = startTarget();
+        startSlide = "";
+        if (target && target !== str(m.slide, 200)) post({ type: "go", slide: target, sid: "" });
+        else slideChanged(m);
+        post({ type: "review", on: state.on, canComment: canComment });
+        renderMarks();
+        break;
+      case "slide":
+        slideChanged(m);
+        break;
+      case "select":
+        if (!state.on || !canComment) return;
+        var r = m.rect || {};
+        openPop({ sid: str(m.sid, 200), slide: str(m.slide, 200), quote: str(m.quote, 300), rect: { top: num(r.top), left: num(r.left), bottom: num(r.bottom), right: num(r.right) } });
+        break;
+      case "deselect":
+        if (!(pop && pop.editing)) closePop(true);
+        break;
+      case "edit-text":
+        saveEdit({ sid: str(m.sid, 200), before: m.before, after: m.after });
+        break;
+      case "key":
+        if (m.key === "c" || m.key === "C") setOn(!state.on);
+        else if (m.key === "Escape") closePop();
+        break;
+    }
   });
 
-  document.addEventListener("click", function (e) {
-    if (!state.on) return;
-    if (e.target.closest(".prv-pop, .prv-panel, .prv-bar, .pt-controls, .pt-overview, .pt-notes-panel")) return;
-    var t = e.target.closest(".pt-slide.is-active [data-sid]");
-    if (!t) { if (!(pop && pop.editing)) closePop(); return; }
-    if (pop && pop.editing && pop.target.contains(t)) return;
-    if (!canComment) return;
-    // Prefer the block wrapper unless an image was clicked.
-    if (t.tagName !== "IMG") t = t.closest(".pt-b") || t;
-    e.preventDefault();
-    e.stopPropagation();
-    openPop(t);
-  }, true);
+  function slideChanged(m) {
+    var id = str(m.slide, 200);
+    var changed = id !== state.slide;
+    state.slide = id;
+    var h = str(m.hash, 300);
+    if (h === "" || h.charAt(0) === "#") {
+      try { history.replaceState(null, "", location.pathname + location.search + h); } catch (err) { /* ignore */ }
+    }
+    if (changed) { closePop(true); renderPanel(); renderPeople(); presence(false); }
+  }
 
   document.addEventListener("keydown", function (e) {
     var t = e.target;
@@ -187,8 +235,11 @@
       if (e.key === "Escape") closePop();
       return;
     }
-    if ((e.key === "c" || e.key === "C") && !e.metaKey && !e.ctrlKey && !e.altKey) { setOn(!state.on); e.preventDefault(); }
-    if (e.key === "Escape") closePop();
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "c" || e.key === "C") { setOn(!state.on); e.preventDefault(); }
+    else if (e.key === "Escape") closePop();
+    else if (/^(ArrowRight|ArrowDown|PageDown| )$/.test(e.key)) { post({ type: "nav", dir: "next" }); e.preventDefault(); }
+    else if (/^(ArrowLeft|ArrowUp|PageUp)$/.test(e.key)) { post({ type: "nav", dir: "prev" }); e.preventDefault(); }
   });
 
   function setOn(on) {
@@ -196,7 +247,7 @@
     document.body.classList.toggle("prv-on", on);
     toggleBtn.setAttribute("aria-pressed", on ? "true" : "false");
     if (!on) closePop();
-    window.dispatchEvent(new Event("resize"));
+    post({ type: "review", on: on, canComment: canComment });
     renderPanel();
   }
 
@@ -249,14 +300,7 @@
   }
 
   function goTo(slide, sid) {
-    var slides = document.querySelectorAll(".pt-slide");
-    for (var i = 0; i < slides.length; i++) {
-      if (slides[i].getAttribute("data-slide-id") === slide) { window.peitho.go(i); break; }
-    }
-    if (sid) {
-      var t = document.querySelector('.pt-slide.is-active [data-sid="' + sid.replace(/"/g, "") + '"]');
-      if (t) { t.classList.add("prv-flash"); setTimeout(function () { t.classList.remove("prv-flash"); }, 1200); }
-    }
+    post({ type: "go", slide: slide, sid: sid || "" });
   }
 
   function renderPanel() {
@@ -274,18 +318,10 @@
   }
 
   function renderMarks() {
-    document.querySelectorAll(".prv-commented").forEach(function (n) { n.classList.remove("prv-commented"); n.removeAttribute("data-prv-count"); });
-    var counts = {};
+    var counts = {}, edited = [];
     state.comments.forEach(function (c) { if (c.status === "open" && c.sid && c.version <= cfg.latest) counts[c.sid] = (counts[c.sid] || 0) + 1; });
-    Object.keys(counts).forEach(function (sid) {
-      var n = document.querySelector('[data-sid="' + sid.replace(/"/g, "") + '"]');
-      if (n) { n.classList.add("prv-commented"); n.setAttribute("data-prv-count", String(counts[sid])); }
-    });
-    state.edits.forEach(function (e) {
-      if (e.status !== "pending" || e.version !== cfg.version) return;
-      var n = document.querySelector('[data-sid="' + e.sid.replace(/"/g, "") + '"]');
-      if (n) n.classList.add("prv-edited");
-    });
+    state.edits.forEach(function (e) { if (e.status === "pending" && e.version === cfg.version) edited.push(e.sid); });
+    post({ type: "marks", counts: counts, edited: edited });
     var open = state.comments.filter(function (c) { return c.status === "open"; }).length;
     countBadge.textContent = open ? String(open) : "";
   }
@@ -396,11 +432,7 @@
     var parts = name.replace(/@.*/, "").split(/[\s._-]+/).filter(Boolean);
     return ((parts[0] || "?").charAt(0) + (parts.length > 1 ? parts[parts.length - 1].charAt(0) : "")).toUpperCase();
   }
-  function slideNumber(id) {
-    var slides = document.querySelectorAll(".pt-slide");
-    for (var i = 0; i < slides.length; i++) if (slides[i].getAttribute("data-slide-id") === id) return i + 1;
-    return 0;
-  }
+  function slideNumber(id) { return state.slides.indexOf(id) + 1; }
 
   function renderPeople() {
     while (peopleBox.firstChild) peopleBox.removeChild(peopleBox.firstChild);
@@ -420,6 +452,7 @@
   }
 
   function presence(leave) {
+    if (!state.ready) return;
     var body = { id: tab, slide: slideId(), name: me(), leave: !!leave };
     if (leave) {
       if (navigator.sendBeacon) navigator.sendBeacon(cfg.api + "/presence", new Blob([JSON.stringify(body)], { type: "application/json" }));
@@ -451,12 +484,10 @@
     });
   }
 
-  window.peitho.onChange(function () { closePop(); renderPanel(); renderPeople(); presence(false); });
   document.addEventListener("visibilitychange", function () { presence(document.visibilityState === "hidden"); });
   window.addEventListener("pagehide", function () { presence(true); });
   nameInput.addEventListener("change", function () { presence(false); });
   refresh(true);
-  presence(false);
   // Live updates make polling a safety net: often without them, rarely with.
   var ticks = 0;
   setInterval(function () {

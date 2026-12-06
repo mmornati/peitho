@@ -27,6 +27,7 @@ Hardening for servers that hold sensitive decks (HR, leadership). Some defaults 
 - A signed-in account removed from `--allowed-domains` or `--allowed-emails` now loses access on its next request: browser sessions, CLI tokens and MCP access tokens were still accepted until they expired.
 - A live review stream ends (within 20 seconds) when the deck is unshared or the account is no longer allowed.
 - `peitho logout` revokes its token on the server; OAuth clients can revoke theirs at `/oauth/revoke` (RFC 7009, advertised in the server metadata).
+- **Deck scripts are isolated**: on the review server a deck runs in a sandboxed frame with an opaque origin, and the review widget in the page around it, talking through `postMessage`. A deck's JavaScript can no longer use the reader's session to call the API, read other decks or post comments in their name. The page uses a strict Content Security Policy with a nonce, and the frame blocks network requests: `--deck-network` (`PEITHO_DECK_NETWORK=1`) allows remote fonts, images and scripts. The deck frame has no `localStorage`; print from `/d/<id>/raw`.
 - A deck that does not exist and a deck you cannot see now give exactly the same `404` answer, on the API, the pages and MCP.
 
 ### Fixed

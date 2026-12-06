@@ -25,6 +25,7 @@ The image is distroless and runs as a non-root user. Data (decks, versions, comm
 | `PEITHO_WEBHOOKS` | | webhook URLs for notifications, comma-separated (see [review.md](review.md#notifications)) |
 | `PEITHO_WEBHOOK_SECRET` | | signs JSON webhook payloads |
 | `PEITHO_WEBHOOK_CONTENT` | `minimal` with sign-in | `full` to send titles, authors and comment text to webhooks |
+| `PEITHO_DECK_NETWORK` | | `1` to let decks load fonts, images and scripts from other sites (blocked by default) |
 | `PEITHO_SESSION_KEY` | | signs session cookies, required with sign-in (see [auth.md](auth.md)); any secret can also come from a file with `<NAME>_FILE` |
 | `PEITHO_SMTP_URL`, `PEITHO_SMTP_PASSWORD` | | SMTP server for email notifications (see [review.md](review.md#emails)) |
 | `PEITHO_EMAIL_FROM` | `peitho@<host>` | sender of email notifications |

@@ -6,3 +6,4 @@ dist/
 theme-preview/
 .DS_Store
 /_site/
+/e2e/fixtures/**/.peitho.json

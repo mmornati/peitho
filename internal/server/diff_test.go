@@ -91,7 +91,7 @@ func TestDiff(t *testing.T) {
 	}
 
 	// The deck view links to the changes, the dashboard too.
-	if _, _, view := get(t, ts.URL+"/d/1"); !strings.Contains(view, "PEITHO_REVIEW") {
+	if _, _, view := get(t, ts.URL+"/d/1"); !strings.Contains(view, `id="peitho-review"`) {
 		t.Error("deck view")
 	}
 	if _, _, dash := get(t, ts.URL+"/"); !strings.Contains(dash, `href="/d/1/diff"`) {

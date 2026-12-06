@@ -76,12 +76,13 @@ const e1 = await post('/edits', {
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
 const page = await ctx.newPage();
-await ctx.addInitScript(() => localStorage.setItem('peitho.reviewer', 'Marco'));
+// The deck frame is sandboxed, without storage: only the review page keeps the name.
+await ctx.addInitScript(() => { try { localStorage.setItem('peitho.reviewer', 'Marco'); } catch { /* sandboxed frame */ } });
 const shot = (name) => page.screenshot({ path: join(out, name + '.jpg'), type: 'jpeg', quality: 82 });
 const open = async (hash) => {
   await page.goto('about:blank');
   await page.goto(`${base}/d/1${hash}`);
-  await page.locator('body[data-pt-ready="true"]').waitFor();
+  await page.frameLocator('#prv-deck').locator('body[data-pt-ready="true"]').waitFor();
   await page.waitForTimeout(400);
 };
 
@@ -121,10 +122,10 @@ await shot('review-edit');
 const others = [];
 for (const [name, hash] of [['Sophie Laurent', '#/5'], ['Karim Benali', '#/8']]) {
   const c = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  await c.addInitScript((n) => localStorage.setItem('peitho.reviewer', n), name);
+  await c.addInitScript((n) => { try { localStorage.setItem('peitho.reviewer', n); } catch { /* sandboxed frame */ } }, name);
   const p = await c.newPage();
   await p.goto(`${base}/d/1${hash}`);
-  await p.locator('body[data-pt-ready="true"]').waitFor();
+  await p.frameLocator('#prv-deck').locator('body[data-pt-ready="true"]').waitFor();
   others.push(p);
 }
 await open('#/5');

@@ -88,8 +88,22 @@ func TestPublishViewAndReview(t *testing.T) {
 	page, _ := http.Get(ts.URL + "/d/1")
 	html, _ := io.ReadAll(page.Body)
 	_ = page.Body.Close()
-	if !bytes.Contains(html, []byte(`window.PEITHO_REVIEW={"api":"/api/decks/1"`)) || !bytes.Contains(html, []byte("prv-panel")) {
-		t.Fatalf("review widget not injected")
+	if !bytes.Contains(html, []byte(`id="peitho-review">{"api":"/api/decks/1"`)) || !bytes.Contains(html, []byte("prv-panel")) || !bytes.Contains(html, []byte(`"version":2`)) {
+		t.Fatalf("review page: %s", html)
+	}
+	// The review page holds the widget and a sandboxed frame, not the deck.
+	if bytes.Contains(html, []byte(`class="pt-slide`)) || !bytes.Contains(html, []byte(`sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"`)) {
+		t.Error("the deck is not in a sandboxed frame")
+	}
+	frame, _ := http.Get(ts.URL + "/d/1/frame?v=2")
+	frameHTML, _ := io.ReadAll(frame.Body)
+	_ = frame.Body.Close()
+	csp := frame.Header.Get("Content-Security-Policy")
+	if !strings.HasPrefix(csp, "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox;") || strings.Contains(csp, "allow-same-origin") || !strings.Contains(csp, "connect-src 'none'") {
+		t.Errorf("frame CSP: %q", csp)
+	}
+	if !bytes.Contains(frameHTML, []byte(`class="pt-slide`)) || !bytes.Contains(frameHTML, []byte("Peitho review bridge")) || bytes.Contains(frameHTML, []byte("prv-panel")) || bytes.Contains(frameHTML, []byte("/api/decks")) {
+		t.Error("the frame must hold the deck and the bridge, and nothing of the review API")
 	}
 	raw, _ := http.Get(ts.URL + "/d/1/raw")
 	rawHTML, _ := io.ReadAll(raw.Body)

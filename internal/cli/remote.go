@@ -92,6 +92,7 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 	emailFrom := fs.String("email-from", env("PEITHO_EMAIL_FROM"), "sender of email notifications (\"Peitho <peitho@example.com>\")")
 	emailDigest := fs.Duration("email-digest", durationEnv("PEITHO_EMAIL_DIGEST", 2*time.Minute), "how long events are gathered into one email per person")
 	webhookContent := fs.String("webhook-content", env("PEITHO_WEBHOOK_CONTENT"), "what webhooks carry: full (titles, comment text, changes) or minimal (kind of event and link); default: minimal with sign-in, full without")
+	deckNetwork := fs.Bool("deck-network", os.Getenv("PEITHO_DECK_NETWORK") == "1", "let decks load resources from other sites (remote images, web fonts, videos, API calls) in the review page; off, a deck reaches nothing outside its own file")
 	insecure := fs.Bool("insecure-no-auth", os.Getenv("PEITHO_INSECURE_NO_AUTH") == "1", "allow a non-loopback address without sign-in")
 	anyAccount := fs.Bool("allow-any-account", os.Getenv("PEITHO_ALLOW_ANY_ACCOUNT") == "1", "let any account of the identity provider sign in when --allowed-domains and --allowed-emails are empty (internal providers only)")
 	storedKey := fs.Bool("insecure-stored-session-key", os.Getenv("PEITHO_INSECURE_STORED_SESSION_KEY") == "1", "on a non-loopback address, accept a session key kept with the data instead of $PEITHO_SESSION_KEY")
@@ -237,6 +238,7 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 	}
 	mcpSrv := mcpserver.New(svc, base, render.Version, users)
 	srv := server.New(svc, logger, mcpSrv.Handler(exposed), a)
+	srv.DeckNetwork = *deckNetwork
 	// Request bodies get their own deadline in the server (live streams
 	// stay open), hence no ReadTimeout here.
 	httpSrv := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}

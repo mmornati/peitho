@@ -4,10 +4,13 @@ package server
 
 import (
 	"bytes"
+	"crypto/rand"
 	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"html/template"
 	"io"
 	"log/slog"
@@ -31,6 +34,15 @@ var reviewJS string
 
 //go:embed assets/review.css
 var reviewCSS string
+
+//go:embed assets/deck.html
+var deckPage string
+
+//go:embed assets/bridge.js
+var bridgeJS string
+
+//go:embed assets/bridge.css
+var bridgeCSS string
 
 //go:embed assets/diff.html
 var diffPage string
@@ -58,6 +70,10 @@ type Server struct {
 	mux  *http.ServeMux
 	auth *auth.Auth // nil: no authentication (local, single user)
 	live *live.Hub
+	// DeckNetwork lets decks load resources from other sites (remote images,
+	// web fonts, videos, API calls). Off: a deck reaches nothing outside its
+	// own file, so its scripts cannot send what they show anywhere.
+	DeckNetwork bool
 }
 
 // New creates a server. mcp, when not nil, is mounted on /mcp. a, when not
@@ -121,6 +137,7 @@ func (s *Server) routes(mcp http.Handler) {
 	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok\n") })
 	m.HandleFunc("GET /d/{id}", s.viewDeck)
 	m.HandleFunc("GET /d/{id}/v/{version}", s.viewDeck)
+	m.HandleFunc("GET /d/{id}/frame", s.deckFrame)
 	m.HandleFunc("GET /d/{id}/raw", s.rawDeck)
 	m.HandleFunc("GET /d/{id}/diff", s.diffView)
 	m.HandleFunc("GET /d/{id}/diff/frame", s.diffFrame)
@@ -215,6 +232,10 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// viewDeck serves the review page of a deck: the review widget, on the
+// server's origin, around a frame that shows the deck (deckFrame). The deck's
+// HTML and JavaScript are written by its editors; in the frame they run in a
+// sandbox with an opaque origin, so they cannot use the reader's session.
 func (s *Server) viewDeck(w http.ResponseWriter, r *http.Request) {
 	d, u, ok := s.deckFor(w, r, access.Viewer, true)
 	if !ok {
@@ -224,31 +245,80 @@ func (s *Server) viewDeck(w http.ResponseWriter, r *http.Request) {
 	version := 0
 	if v := r.PathValue("version"); v != "" {
 		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 {
+		if err != nil || n < 1 || n > d.Latest() {
 			http.Error(w, "invalid version", http.StatusBadRequest)
 			return
 		}
 		version = n
 	}
-	html, n, err := s.svc.Store.HTML(id, version)
-	if err != nil {
-		s.fail(w, err)
-		return
+	n := version
+	if n == 0 {
+		n = d.Latest()
 	}
 	cfg, _ := json.Marshal(map[string]any{
 		"deck": id, "version": n, "latest": d.Latest(), "title": d.Title,
 		"api": fmt.Sprintf("/api/decks/%d", id), "base": fmt.Sprintf("/d/%d", id),
 		"auth": s.auth != nil, "user": u, "role": access.RoleOf(u, d).String(),
 	})
-	inject := "<script>window.PEITHO_REVIEW=" + string(cfg) + ";</script>\n<style>" + reviewCSS + "</style>\n<script>" + reviewJS + "</script>\n</body>"
-	out := bytes.Replace(html, []byte("</body>"), []byte(inject), 1)
+	nonce := newNonce()
+	// The config goes in last, so that nothing in it (a deck title) can be
+	// taken for the other placeholders; json.Marshal escapes <, > and &.
+	page := strings.ReplaceAll(deckPage, "/*TITLE*/", html.EscapeString(d.Title))
+	page = strings.ReplaceAll(page, "/*NONCE*/", nonce)
+	page = strings.Replace(page, "/*CSS*/", reviewCSS, 1)
+	page = strings.Replace(page, "/*JS*/", reviewJS, 1)
+	page = strings.Replace(page, "/*CONFIG*/", string(cfg), 1)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	// A deck is HTML and JavaScript written by its publisher: serving it as
-	// is, is the point. Only publishers you trust should reach the server
-	// until authentication lands (see SECURITY.md).
-	_, _ = w.Write(out) //nolint:gosec // G705: deck HTML is served on purpose
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; "+
+		"connect-src 'self'; img-src 'self' data:; frame-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'")
+	_, _ = w.Write([]byte(page)) //nolint:gosec // G705: embedded page; the title is escaped and the config is JSON with HTML characters escaped
+}
+
+// deckFrameCSP is the policy of a deck shown in the review page: a sandbox
+// without allow-same-origin gives it an opaque origin (no cookies, no
+// access to the API or to the page around it), and, unless DeckNetwork is
+// on, nothing outside the deck's own file can be loaded or called.
+func (s *Server) deckFrameCSP() string {
+	csp := "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
+	if !s.DeckNetwork {
+		csp += "; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'"
+	}
+	return csp
+}
+
+// deckFrame serves the deck of the review page, with the review bridge.
+func (s *Server) deckFrame(w http.ResponseWriter, r *http.Request) {
+	d, _, ok := s.deckFor(w, r, access.Viewer, true)
+	if !ok {
+		return
+	}
+	version := 0
+	if v := r.URL.Query().Get("v"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			http.Error(w, "invalid version", http.StatusBadRequest)
+			return
+		}
+		version = n
+	}
+	page, _, err := s.svc.Store.HTML(d.ID, version)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	inject := "<style>" + bridgeCSS + "</style>\n<script>" + bridgeJS + "</script>\n</body>"
+	out := bytes.Replace(page, []byte("</body>"), []byte(inject), 1)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Security-Policy", s.deckFrameCSP())
+	_, _ = w.Write(out) //nolint:gosec // G705: deck HTML is served on purpose, sandboxed
+}
+
+func newNonce() string {
+	b := make([]byte, 18)
+	_, _ = rand.Read(b)
+	return base64.StdEncoding.EncodeToString(b)
 }
 
 func (s *Server) rawDeck(w http.ResponseWriter, r *http.Request) {

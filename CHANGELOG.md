@@ -29,6 +29,10 @@ Hardening for servers that hold sensitive decks (HR, leadership). Some defaults 
 - `peitho logout` revokes its token on the server; OAuth clients can revoke theirs at `/oauth/revoke` (RFC 7009, advertised in the server metadata).
 - A deck that does not exist and a deck you cannot see now give exactly the same `404` answer, on the API, the pages and MCP.
 
+### Fixed
+
+- Two slides could get the same derived id when a heading read like another one's numbered duplicate ("Intro 2" after two "Intro" slides): the duplicate now takes the next free number. Decks without such a clash keep their ids.
+
 ## 1.0.0
 
 The first stable release. Everything below, from 0.1 on, plus what came after 0.3.0:

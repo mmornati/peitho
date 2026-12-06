@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"crypto/sha256"
+	"encoding/base32"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -13,6 +15,15 @@ import (
 // The CLI signs in like a native app: `peitho login` listens on a loopback
 // port, opens /auth/cli?port=P&state=S in the browser, and receives a CLI
 // token on http://127.0.0.1:P/callback once the person approves.
+
+// LoginCode is the short code that peitho login prints and the consent
+// page shows: both derive it from the state, so the person can check that
+// the page they approve belongs to the command they just ran.
+func LoginCode(state string) string {
+	sum := sha256.Sum256([]byte("peitho login code\x00" + state))
+	c := base32.StdEncoding.EncodeToString(sum[:5]) // 8 characters
+	return c[:4] + "-" + c[4:]
+}
 
 func cliParams(v url.Values) (port int, state string, ok bool) {
 	port, err := strconv.Atoi(v.Get("port"))
@@ -34,6 +45,7 @@ func (a *Auth) cliConsent(w http.ResponseWriter, r *http.Request) {
 	a.render(w, http.StatusOK, consent{
 		Title:   "Connect the Peitho CLI?",
 		Message: "The peitho command on your computer will be able to publish and download your decks, as you. Only continue if you just ran peitho login.",
+		Code:    LoginCode(state),
 		User:    u, Action: "/auth/cli", Button: "Connect",
 		Hidden: map[string]string{"port": strconv.Itoa(port), "state": state},
 	})

@@ -183,6 +183,7 @@ func (s *Service) Publish(req PublishRequest) (*PublishResult, error) {
 
 // SlideContext is everything an agent needs to act on one slide.
 type SlideContext struct {
+	Notice   string          `json:"notice,omitempty"` // set by the MCP server
 	DeckID   int             `json:"deckId"`
 	Version  int             `json:"version"`
 	Slide    string          `json:"slide"`

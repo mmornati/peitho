@@ -101,6 +101,8 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 	emailDigest := fs.Duration("email-digest", durationEnv("PEITHO_EMAIL_DIGEST", 2*time.Minute), "how long events are gathered into one email per person")
 	webhookContent := fs.String("webhook-content", env("PEITHO_WEBHOOK_CONTENT"), "what webhooks carry: full (titles, comment text, changes) or minimal (kind of event and link); default: minimal with sign-in, full without")
 	deckNetwork := fs.Bool("deck-network", os.Getenv("PEITHO_DECK_NETWORK") == "1", "let decks load resources from other sites (remote images, web fonts, videos, API calls) in the review page; off, a deck reaches nothing outside its own file")
+	unsignedHooks := fs.Bool("insecure-unsigned-webhooks", os.Getenv("PEITHO_INSECURE_UNSIGNED_WEBHOOKS") == "1", "with sign-in, accept JSON webhooks without $PEITHO_WEBHOOK_SECRET (unsigned payloads)")
+	mcpClients := fs.String("mcp-clients", env("PEITHO_MCP_CLIENTS"), "comma-separated MCP clients allowed to connect, by redirect URI: host names (claude.ai), schemes (vscode:) or localhost; default: any")
 	insecure := fs.Bool("insecure-no-auth", os.Getenv("PEITHO_INSECURE_NO_AUTH") == "1", "allow a non-loopback address without sign-in")
 	anyAccount := fs.Bool("allow-any-account", os.Getenv("PEITHO_ALLOW_ANY_ACCOUNT") == "1", "let any account of the identity provider sign in when --allowed-domains and --allowed-emails are empty (internal providers only)")
 	storedKey := fs.Bool("insecure-stored-session-key", os.Getenv("PEITHO_INSECURE_STORED_SESSION_KEY") == "1", "on a non-loopback address, accept a session key kept with the data instead of $PEITHO_SESSION_KEY")
@@ -211,7 +213,8 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 		hooks = secrets["PEITHO_WEBHOOKS"]
 	}
 	if urls := splitList(hooks); len(urls) > 0 {
-		wh, err := notify.NewWebhooks(notify.Options{BaseURL: base, URLs: urls, Secret: secrets["PEITHO_WEBHOOK_SECRET"], Content: content, Log: logger})
+		wh, err := notify.NewWebhooks(notify.Options{BaseURL: base, URLs: urls, Secret: secrets["PEITHO_WEBHOOK_SECRET"], Content: content,
+			RequireSignature: sso && !*unsignedHooks, Log: logger})
 		if err != nil {
 			_ = ln.Close()
 			return usageError(err.Error())
@@ -266,7 +269,7 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 			GitHubClientID: *ghID, GitHubClientSecret: ghSec, GitHubURL: *ghURL, GitHubAPIURL: *ghAPI,
 			BaseURL: base, Issuer: *issuer, ClientID: *clientID, ClientSecret: secret,
 			SAMLMetadata: *samlMeta, SAMLEntityID: *samlEntity, SAMLCert: *samlCert, SAMLKey: *samlKey,
-			AllowedDomains: splitList(*domains), AllowedEmails: splitList(*emails), Admins: splitList(*admins), AllowAnyAccount: *anyAccount,
+			AllowedDomains: splitList(*domains), AllowedEmails: splitList(*emails), Admins: splitList(*admins), AllowAnyAccount: *anyAccount, MCPClients: splitList(*mcpClients),
 			AdminsReadAll: *adminsReadAll, SessionTTL: *sessionTTL, CLITokenTTL: *cliTTL, Audit: auditLogger,
 			Blobs: st, SessionKey: []byte(secrets["PEITHO_SESSION_KEY"]), Log: logger,
 		})

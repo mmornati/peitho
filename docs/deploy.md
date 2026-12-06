@@ -23,7 +23,8 @@ The image is distroless and runs as a non-root user. Data (decks, versions, comm
 | `PEITHO_DATABASE_URL` | | PostgreSQL URL: store everything in PostgreSQL instead of the data folder |
 | `PEITHO_URL` | | public URL (required with sign-in) |
 | `PEITHO_WEBHOOKS` | | webhook URLs for notifications, comma-separated (see [review.md](review.md#notifications)) |
-| `PEITHO_WEBHOOK_SECRET` | | signs JSON webhook payloads |
+| `PEITHO_WEBHOOK_SECRET` | | signs JSON webhook payloads; required for JSON webhooks with sign-in |
+| `PEITHO_MCP_CLIENTS` | any | MCP clients allowed to connect, e.g. `localhost,vscode:` (see [auth.md](auth.md#5-mcp-clients)) |
 | `PEITHO_WEBHOOK_CONTENT` | `minimal` with sign-in | `full` to send titles, authors and comment text to webhooks |
 | `PEITHO_MASTER_KEY` | | encrypts decks, comments and edits at rest, one key per deck (see [auth.md](auth.md#encryption-at-rest)); keep it out of the backups |
 | `PEITHO_AUDIT_LOG` | server log | audit log file, or `-` for standard output (see [auth.md](auth.md#audit-log)) |

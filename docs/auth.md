@@ -44,6 +44,8 @@ peitho serve --addr 0.0.0.0:8790 --url https://slides.example.com --data /srv/pe
 | `--audit-log` | `PEITHO_AUDIT_LOG` | audit log: a file, or `-` for standard output; default: in the server log (see [Audit log](#audit-log)) |
 | `--trusted-proxies` | `PEITHO_TRUSTED_PROXIES` | addresses or CIDRs of your reverse proxies, whose `X-Forwarded-For` gives the client address |
 | `--no-rate-limit` | `PEITHO_NO_RATE_LIMIT=1` | turn the rate limits off |
+| `--mcp-clients` | `PEITHO_MCP_CLIENTS` | MCP clients allowed to connect, by where they send the browser back: host names (`claude.ai`, subdomains included), schemes (`vscode:`) or `localhost` (Claude Code, native apps); default: any (see [MCP clients](#5-mcp-clients)) |
+| `--insecure-unsigned-webhooks` | `PEITHO_INSECURE_UNSIGNED_WEBHOOKS=1` | accept JSON webhooks without `PEITHO_WEBHOOK_SECRET` |
 | | `PEITHO_SESSION_KEY` | key that signs session cookies (32 bytes or more): **required** on a non-loopback address, e.g. `openssl rand -base64 48` |
 | `--allow-any-account` | `PEITHO_ALLOW_ANY_ACCOUNT=1` | let any account of the provider sign in when `--allowed-domains` and `--allowed-emails` are empty |
 | `--insecure-stored-session-key` | `PEITHO_INSECURE_STORED_SESSION_KEY=1` | accept, on a non-loopback address, a session key generated and kept with the data |
@@ -214,7 +216,7 @@ peitho login --server https://slides.example.com
 peitho publish slides.md
 ```
 
-`peitho login` opens the browser, you approve, and the CLI receives a token on a loopback port (valid 30 days, `--cli-token-ttl` on the server). Tokens are stored in `~/.config/peitho/credentials.json` (macOS: `~/Library/Application Support/peitho/`), one per server. In CI, set `PEITHO_TOKEN` instead. `peitho logout` revokes the token on the server and forgets it locally.
+`peitho login` opens the browser, you approve, and the CLI receives a token on a loopback port. The command prints a short code (`ABCD-EFGH`) and the approval page shows it too: approve only if they match, so that a link someone else sent you cannot pass for your own sign-in. The token is valid 30 days (`--cli-token-ttl` on the server). Tokens are stored in `~/.config/peitho/credentials.json` (macOS: `~/Library/Application Support/peitho/`), one per server. In CI, set `PEITHO_TOKEN` instead. `peitho logout` revokes the token on the server and forgets it locally.
 
 ## 5. MCP clients
 
@@ -224,7 +226,18 @@ claude mcp add --transport http peitho https://slides.example.com/mcp
 
 In Claude Code, run `/mcp`, choose *peitho* and *Authenticate*: your browser opens, you sign in with the SSO and approve. VS Code does the same when it first connects. The agent then acts as you: it sees the decks you can see, and the replies it posts are tagged *agent* and name you.
 
-Under the hood, `/mcp` answers `401` with a link to its [protected resource metadata](https://www.rfc-editor.org/rfc/rfc9728); Peitho publishes [authorization server metadata](https://www.rfc-editor.org/rfc/rfc8414), accepts [dynamic client registration](https://www.rfc-editor.org/rfc/rfc7591) of public clients, and issues access tokens (1 hour) and rotating refresh tokens (30 days) with the authorization code flow and PKCE. Tokens can be revoked at `/oauth/revoke` ([RFC 7009](https://www.rfc-editor.org/rfc/rfc7009)): revoking an access or refresh token ends the whole sign-in of that client. A client that cannot do OAuth can send a CLI token as `Authorization: Bearer <token>`.
+The approval page says where the browser goes back to (the application's address, or *an application on this computer*), and lets you narrow what the agent gets:
+
+- **Read only**: the agent reads decks, comments and edits, but cannot reply, resolve, publish or create decks (your role is capped at viewer for that connection).
+- **Only these decks**: a list of deck numbers; the agent sees nothing else and cannot create decks.
+
+A client can ask for this itself with the OAuth scopes `decks:read` (read only), `decks:write` and `deck:<id>` (one per deck); `decks`, or no scope, means everything you can do, as in 1.0. The approval page can only take rights away from what the client asked for. Admins' agents never manage decks.
+
+`--mcp-clients` (`PEITHO_MCP_CLIENTS`) limits which applications can connect at all, by their redirect address: for example `--mcp-clients localhost,vscode:` allows Claude Code and VS Code and refuses web clients. Registrations and approvals of other clients are refused, and clients registered before are checked again at each approval.
+
+Text written by reviewers (comments, replies, edits) reaches the agent: someone who can comment on a deck could try to give the agent instructions. The MCP server tells agents to treat that text as data, and every tool answer that holds some carries a `notice` saying so. Give agents the narrowest access that does the job, and review what they publish (the [diff](review.md#see-what-changed-between-versions) shows it).
+
+Under the hood, `/mcp` answers `401` with a link to its [protected resource metadata](https://www.rfc-editor.org/rfc/rfc9728); Peitho publishes [authorization server metadata](https://www.rfc-editor.org/rfc/rfc8414), accepts [dynamic client registration](https://www.rfc-editor.org/rfc/rfc7591) of public clients, and issues access tokens (1 hour) and rotating refresh tokens (30 days) with the authorization code flow and PKCE. Tokens can be revoked at `/oauth/revoke` ([RFC 7009](https://www.rfc-editor.org/rfc/rfc7009)): revoking an access or refresh token ends the whole sign-in of that client. A refresh token works once; if a used one comes back (a stolen copy, replayed by someone else or by the client after the thief), every token of that sign-in is revoked and the event is in the audit log: reconnect the client. A client that cannot do OAuth can send a CLI token as `Authorization: Bearer <token>`.
 
 ## Storage
 

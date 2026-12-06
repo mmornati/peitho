@@ -39,6 +39,13 @@ Hardening for servers that hold sensitive decks (HR, leadership). Some defaults 
 - **Rate limits**: 60 sign-in and OAuth requests a minute and 20 OAuth client registrations an hour per address, 300 changes a minute per person; beyond that, `429` with `Retry-After`. `--no-rate-limit` turns them off.
 - **Deck scripts are isolated**: on the review server a deck runs in a sandboxed frame with an opaque origin, and the review widget in the page around it, talking through `postMessage`. A deck's JavaScript can no longer use the reader's session to call the API, read other decks or post comments in their name. The page uses a strict Content Security Policy with a nonce, and the frame blocks network requests: `--deck-network` (`PEITHO_DECK_NETWORK=1`) allows remote fonts, images and scripts. The deck frame has no `localStorage`; print from `/d/<id>/raw`.
 - A deck that does not exist and a deck you cannot see now give exactly the same `404` answer, on the API, the pages and MCP.
+- **MCP access can be narrowed**: on the approval page (or with the OAuth scopes `decks:read`, `decks:write`, `deck:<id>`), an agent gets read-only access and/or a list of decks; it cannot create decks then. No scope still means full access. The page also says where the browser goes back to.
+- **`--mcp-clients`** (`PEITHO_MCP_CLIENTS`) limits the MCP clients that can connect, by redirect address (`claude.ai`, `vscode:`, `localhost`).
+- **A reused refresh token revokes the whole sign-in** of its MCP client (a stolen copy was used), and the event is audited.
+- **Reviewer text is marked as untrusted for agents**: MCP instructions and a `notice` field on answers holding comments and edits tell agents not to follow instructions written in them.
+- **`peitho login` shows a code** that the approval page shows too: approve only when they match.
+- **JSON webhooks must be signed with sign-in**: the server refuses to start with a JSON webhook and no `PEITHO_WEBHOOK_SECRET`, unless `--insecure-unsigned-webhooks`.
+- **Signed releases**: `checksums.txt` is signed with cosign (keyless), each archive has an SPDX SBOM, archives and the image have build provenance attestations, and the image is signed. All GitHub Actions are pinned to a commit SHA. See "Verifying a release" in SECURITY.md.
 
 ### Fixed
 

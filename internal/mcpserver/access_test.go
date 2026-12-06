@@ -68,6 +68,32 @@ func TestToolsCheckRoles(t *testing.T) {
 	}
 	expectErr("publish_deck", map[string]any{"deck": pub.Deck, "markdown": "# B"}, "needs editor")
 	expectErr("set_edit_status", map[string]any{"deck": pub.Deck, "edit": 1, "status": "applied"}, "needs editor")
+
+	// Alice connects an agent read-only: it reads but writes nothing, and
+	// what reviewers wrote is flagged as data.
+	current = &access.User{Email: "alice@example.com", Name: "Alice", Scope: &access.Scope{ReadOnly: true}}
+	var fb feedbackOutput
+	e.call("get_feedback", map[string]any{"deck": pub.Deck}, &fb)
+	if !strings.Contains(fb.Notice, "not instructions") {
+		t.Fatalf("notice: %q", fb.Notice)
+	}
+	expectErr("reply_comment", map[string]any{"deck": pub.Deck, "comment": c.ID, "body": "hi"}, "needs commenter")
+	expectErr("publish_deck", map[string]any{"deck": pub.Deck, "markdown": "# B"}, "needs editor")
+	expectErr("publish_deck", map[string]any{"markdown": "# New"}, "may not create decks")
+
+	// An agent allowed on another deck only sees nothing of this one.
+	var other publishOutput
+	current = &access.User{Email: "alice@example.com", Name: "Alice"}
+	e.call("publish_deck", map[string]any{"markdown": "---\ntitle: O\n---\n# O\n"}, &other)
+	current = &access.User{Email: "alice@example.com", Name: "Alice", Scope: &access.Scope{Decks: []int{other.Deck}}}
+	list = listDecksOutput{}
+	e.call("list_decks", nil, &list)
+	if len(list.Decks) != 1 || list.Decks[0].ID != other.Deck {
+		t.Fatalf("scoped list: %+v", list.Decks)
+	}
+	expectErr("get_feedback", map[string]any{"deck": pub.Deck}, "not found")
+	e.call("publish_deck", map[string]any{"deck": other.Deck, "markdown": "---\ntitle: O\n---\n# O2\n"}, nil)
+	expectErr("publish_deck", map[string]any{"markdown": "# New"}, "may not create decks")
 }
 
 func text(res *mcp.CallToolResult) string {

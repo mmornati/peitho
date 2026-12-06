@@ -196,3 +196,34 @@ func TestDiff(t *testing.T) {
 		t.Errorf("bad id: exit %d", code)
 	}
 }
+
+func TestServeRefusesStoredSessionKeyOnPublicAddress(t *testing.T) {
+	t.Setenv("PEITHO_SESSION_KEY", "")
+	var out, errOut bytes.Buffer
+	err := cmdServe([]string{"--addr", "0.0.0.0:0", "--data", t.TempDir(), "--oidc-issuer", "http://127.0.0.1:1", "--oidc-client-id", "c", "--allowed-domains", "example.com"}, &out, &errOut)
+	if err == nil || !strings.Contains(err.Error(), "PEITHO_SESSION_KEY") {
+		t.Fatalf("got %v", err)
+	}
+	err = cmdServe([]string{"--addr", "127.0.0.1:0", "--data", t.TempDir(), "--webhook-content", "some"}, &out, &errOut)
+	if err == nil || !strings.Contains(err.Error(), "--webhook-content") {
+		t.Fatalf("bad --webhook-content: %v", err)
+	}
+}
+
+func TestReadSecrets(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "key")
+	if err := os.WriteFile(f, []byte("s3cret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PEITHO_TEST_A", "direct")
+	t.Setenv("PEITHO_TEST_B", "")
+	t.Setenv("PEITHO_TEST_B_FILE", f)
+	got, err := readSecrets("PEITHO_TEST_A", "PEITHO_TEST_B", "PEITHO_TEST_C")
+	if err != nil || got["PEITHO_TEST_A"] != "direct" || got["PEITHO_TEST_B"] != "s3cret" || got["PEITHO_TEST_C"] != "" {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	t.Setenv("PEITHO_TEST_C_FILE", filepath.Join(t.TempDir(), "missing"))
+	if _, err := readSecrets("PEITHO_TEST_C"); err == nil {
+		t.Fatal("a missing secret file is accepted")
+	}
+}

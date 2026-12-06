@@ -154,3 +154,32 @@ func TestRejectsBadURLs(t *testing.T) {
 		t.Errorf("error leaks the URL: %v", err)
 	}
 }
+
+func TestMinimalWebhooksAndQuietDecks(t *testing.T) {
+	s := &sink{}
+	srv := httptest.NewServer(s)
+	defer srv.Close()
+	w, err := NewWebhooks(Options{BaseURL: "https://slides.example.com", URLs: []string{srv.URL + "/hook"}, Content: ContentMinimal})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Notify(Event{Kind: KindComment, DeckID: 7, DeckTitle: "Layoffs 2027", CommentID: 2, Slide: "names", Author: "Dana HR", Body: "Move Bob to the list"})
+	w.Notify(Event{Kind: KindComment, DeckID: 8, DeckTitle: "Quiet", Body: "secret", NoChannels: true})
+	w.Close()
+	if len(s.bodies) != 1 {
+		t.Fatalf("%d deliveries, want 1 (the quiet deck sends nothing)", len(s.bodies))
+	}
+	body := string(s.bodies[0])
+	for _, leak := range []string{"Layoffs", "names", "Dana", "Bob"} {
+		if strings.Contains(body, leak) {
+			t.Errorf("minimal payload carries %q: %s", leak, body)
+		}
+	}
+	var e Event
+	if err := json.Unmarshal(s.bodies[0], &e); err != nil || e.URL != "https://slides.example.com/d/7" || e.CommentID != 2 {
+		t.Errorf("event = %+v, %v", e, err)
+	}
+	if got := Text(Minimal(Event{Kind: KindComment, DeckID: 7, URL: "https://s/d/7", DeckTitle: "Layoffs", Author: "Dana", Body: "x"})); got != "💬 *Someone* commented of <https://s/d/7|deck 7>" {
+		t.Errorf("minimal text = %q", got)
+	}
+}

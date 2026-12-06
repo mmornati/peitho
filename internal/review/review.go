@@ -19,6 +19,10 @@ import (
 type Service struct {
 	Store  *store.Store
 	Notify notify.Notifier // optional
+	// Users, when set (sign-in on), returns the user known by an email, or
+	// nil if the account may no longer use the server. Personal
+	// notifications go only to people who may still open the deck.
+	Users func(email string) *access.User
 }
 
 // emit notifies an event done by the person with email by (empty without
@@ -32,9 +36,25 @@ func (s *Service) emit(deckID int, e notify.Event, by string, c *store.Comment) 
 		if e.DeckTitle == "" {
 			e.DeckTitle = d.Title
 		}
-		e.Recipients = Recipients(d, e.Kind, c, by)
+		e.Recipients = s.canOpen(d, Recipients(d, e.Kind, c, by))
+		e.NoChannels = d.NoChannels
 	}
 	s.Notify.Notify(e)
+}
+
+// canOpen keeps the people who may still use the server and open the deck:
+// someone removed from it, or who left the company, hears nothing more.
+func (s *Service) canOpen(d *store.Deck, emails []string) []string {
+	if s.Users == nil {
+		return emails
+	}
+	out := emails[:0]
+	for _, e := range emails {
+		if u := s.Users(e); u != nil && access.RoleOf(u, d) >= access.Viewer {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // Recipients are the people to tell about an event, by email:

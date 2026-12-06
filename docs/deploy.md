@@ -10,6 +10,7 @@ docker run -d --name peitho -p 8790:8790 -v peitho-data:/data \
   -e PEITHO_OIDC_ISSUER=https://accounts.google.com \
   -e PEITHO_OIDC_CLIENT_ID=... -e PEITHO_OIDC_CLIENT_SECRET=... \
   -e PEITHO_ALLOWED_DOMAINS=example.com -e PEITHO_ADMINS=you@example.com \
+  -e PEITHO_SESSION_KEY="$(openssl rand -base64 48)" \
   ghcr.io/mmornati/peitho:latest
 ```
 
@@ -23,6 +24,8 @@ The image is distroless and runs as a non-root user. Data (decks, versions, comm
 | `PEITHO_URL` | | public URL (required with sign-in) |
 | `PEITHO_WEBHOOKS` | | webhook URLs for notifications, comma-separated (see [review.md](review.md#notifications)) |
 | `PEITHO_WEBHOOK_SECRET` | | signs JSON webhook payloads |
+| `PEITHO_WEBHOOK_CONTENT` | `minimal` with sign-in | `full` to send titles, authors and comment text to webhooks |
+| `PEITHO_SESSION_KEY` | | signs session cookies, required with sign-in (see [auth.md](auth.md)); any secret can also come from a file with `<NAME>_FILE` |
 | `PEITHO_SMTP_URL`, `PEITHO_SMTP_PASSWORD` | | SMTP server for email notifications (see [review.md](review.md#emails)) |
 | `PEITHO_EMAIL_FROM` | `peitho@<host>` | sender of email notifications |
 | `PEITHO_EMAIL_DIGEST` | `2m` | how long events are gathered into one email per person |
@@ -58,6 +61,7 @@ PEITHO_GITHUB_CLIENT_ID=Ov23li...
 PEITHO_GITHUB_CLIENT_SECRET=...            # mark it as a secret
 PEITHO_ALLOWED_EMAILS=you@example.com,reviewer@example.org
 PEITHO_ADMINS=you@example.com
+PEITHO_SESSION_KEY=...                     # openssl rand -base64 48, mark it as a secret
 ```
 
 The callback URL of the GitHub OAuth App is `https://slides.example.com/auth/callback`. To keep data in PostgreSQL instead of the volume, add a PostgreSQL resource and set `PEITHO_DATABASE_URL`.

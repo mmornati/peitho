@@ -89,7 +89,30 @@ func (s *Server) Handler() http.Handler {
 	// The SAML identity provider posts its answer from its own site; the
 	// answer is signed and bound to the browser's pending request.
 	cop.AddInsecureBypassPattern("POST /auth/saml/acs")
-	return cop.Handler(s.logRequests(h))
+	return cop.Handler(s.logRequests(securityHeaders(h)))
+}
+
+// bodyTimeout bounds the time a client has to send a request body (a
+// publication is up to 65 MB): a slow client cannot hold a connection
+// forever. Live streams and MCP sessions, which stay open, are left alone.
+const bodyTimeout = 5 * time.Minute
+
+// securityHeaders sets the headers every answer needs; a handler may
+// replace them (the sandboxed frames set their own policy).
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		// Deck URLs do not leak to the sites a deck links to.
+		h.Set("Referrer-Policy", "same-origin")
+		// No other site may frame Peitho pages (clickjacking).
+		h.Set("X-Frame-Options", "SAMEORIGIN")
+		h.Set("Content-Security-Policy", "frame-ancestors 'self'")
+		if !strings.HasSuffix(r.URL.Path, "/live") && r.URL.Path != "/mcp" {
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(bodyTimeout))
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) routes(mcp http.Handler) {
@@ -445,7 +468,7 @@ func (s *Server) addEdit(w http.ResponseWriter, r *http.Request) {
 	if !readJSONBody(w, r, &e) {
 		return
 	}
-	out, err := s.svc.Store.AddEdit(id, store.Edit{Version: e.Version, Slide: e.Slide, SID: e.SID, Before: truncate(e.Before, 5000), After: truncate(e.After, 5000), Author: authorOf(u, e.Author)})
+	out, err := s.svc.Store.AddEdit(id, store.Edit{Version: e.Version, Slide: e.Slide, SID: e.SID, Before: truncate(e.Before, 5000), After: truncate(e.After, 5000), Author: authorOf(u, e.Author), By: emailOf(u)})
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -482,7 +505,10 @@ type sharing struct {
 	Owner      string            `json:"owner,omitempty"`
 	Members    map[string]string `json:"members"`
 	LinkAccess string            `json:"linkAccess"`
-	Role       string            `json:"role,omitempty"` // role of the caller (read only)
+	// NoChannels keeps the deck's events out of the webhooks (Slack, Google
+	// Chat). Left out of a PUT: unchanged.
+	NoChannels *bool  `json:"noChannels,omitempty"`
+	Role       string `json:"role,omitempty"` // role of the caller (read only)
 }
 
 func (s *Server) getSharing(w http.ResponseWriter, r *http.Request) {
@@ -490,8 +516,11 @@ func (s *Server) getSharing(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	out := sharing{Owner: d.Owner, Members: d.Members, LinkAccess: d.LinkAccess, Role: access.RoleOf(u, d).String()}
-	if out.Members == nil {
+	role := access.RoleOf(u, d)
+	out := sharing{Owner: d.Owner, Members: d.Members, LinkAccess: d.LinkAccess, NoChannels: &d.NoChannels, Role: role.String()}
+	if out.Members == nil || role < access.Editor {
+		// Who else is in the loop is itself sensitive on some decks:
+		// viewers and commenters only see the owner.
 		out.Members = map[string]string{}
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -526,8 +555,8 @@ func (s *Server) setSharing(w http.ResponseWriter, r *http.Request) {
 	link := ""
 	if in.LinkAccess != "" {
 		rl := access.ParseRole(in.LinkAccess)
-		if rl == access.None || rl == access.Owner {
-			writeError(w, http.StatusBadRequest, "linkAccess must be empty, viewer, commenter or editor")
+		if rl == access.None || rl > access.MaxLinkAccess {
+			writeError(w, http.StatusBadRequest, "linkAccess must be empty, viewer or commenter: the editor role goes to named people only, since editors publish code that runs in every reader's browser")
 			return
 		}
 		link = rl.String()
@@ -537,7 +566,14 @@ func (s *Server) setSharing(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, sharing{Owner: out.Owner, Members: members, LinkAccess: out.LinkAccess, Role: access.Owner.String()})
+	if in.NoChannels != nil && *in.NoChannels != out.NoChannels {
+		if out, err = s.svc.Store.SetNoChannels(d.ID, *in.NoChannels); err != nil {
+			s.fail(w, err)
+			return
+		}
+	}
+	s.log.Info("sharing changed", "deck", d.ID, "by", emailOf(access.FromContext(r.Context())), "members", len(members), "linkAccess", link, "noChannels", out.NoChannels)
+	writeJSON(w, http.StatusOK, sharing{Owner: out.Owner, Members: members, LinkAccess: out.LinkAccess, NoChannels: &out.NoChannels, Role: access.Owner.String()})
 }
 
 // ---- helpers

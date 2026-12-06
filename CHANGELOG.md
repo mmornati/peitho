@@ -12,6 +12,18 @@ All notable changes to Peitho. The project follows [semantic versioning](https:/
 
 ### Security
 
+Hardening for servers that hold sensitive decks (HR, leadership). Some defaults are stricter: a server that worked with 1.0 may refuse to start, with a message naming the setting to add.
+
+- **Sign-in needs an allowed list**: with OIDC or SAML, the server refuses to start without `--allowed-domains`, `--allowed-emails` or `--admins` (with Google as the provider, any Gmail account could sign in). Pass `--allow-any-account` for an internal provider where every account is a colleague. With GitHub and only `--admins`, any GitHub account was accepted; now only the admins are.
+- **`PEITHO_SESSION_KEY` is required** with sign-in on a non-loopback address: the generated key was kept with the data, so a backup or a database dump was enough to forge a session for any account. `--insecure-stored-session-key` keeps the old behaviour. Setting the key signs everybody out once.
+- **Secrets from files**: every secret variable can be read from `<NAME>_FILE` (Docker and Kubernetes secrets).
+- **Everyone signed in can be a commenter at most**: the editor role, which publishes code that runs in every reader's browser, goes to named people only. A deck shared with everyone as editor gives them the commenter role.
+- **Webhooks carry no deck content with sign-in**: only the kind of event, the deck number and links. `--webhook-content full` (`PEITHO_WEBHOOK_CONTENT`) sends titles, authors and comment text as before.
+- **Chat notifications can be turned off per deck** in the **Share** panel (`noChannels` in the sharing API), for confidential decks.
+- Emails go only to people who can still open the deck: someone removed from it, or no longer allowed on the server, is no longer told about replies.
+- The list of a deck's members is shown to its editors and owner only.
+- Every page is sent with `Referrer-Policy: same-origin`, `X-Frame-Options: SAMEORIGIN` and `frame-ancestors 'self'`; request bodies must arrive within 5 minutes and idle connections close after 2 minutes.
+- Text edits keep the email of their author, like comments.
 - A signed-in account removed from `--allowed-domains` or `--allowed-emails` now loses access on its next request: browser sessions, CLI tokens and MCP access tokens were still accepted until they expired.
 - A live review stream ends (within 20 seconds) when the deck is unshared or the account is no longer allowed.
 - `peitho logout` revokes its token on the server; OAuth clients can revoke theirs at `/oauth/revoke` (RFC 7009, advertised in the server metadata).

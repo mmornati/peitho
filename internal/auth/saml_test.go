@@ -152,11 +152,11 @@ func TestSAMLRefusesOtherDomains(t *testing.T) {
 }
 
 func TestSAMLBindsTheAnswerToTheBrowser(t *testing.T) {
-	e := newSAMLEnv(t, Config{})
+	e := newSAMLEnv(t, Config{AllowAnyAccount: true})
 	acs, form := e.toIDP(t, "alice@example.com", "/")
 
 	// Another browser, with its own pending request, cannot use it.
-	other := newSAMLEnv(t, Config{Blobs: e.blobs})
+	other := newSAMLEnv(t, Config{Blobs: e.blobs, AllowAnyAccount: true})
 	_, _ = other.toIDP(t, "eve@example.com", "/")
 	stolen := url.Values{"SAMLResponse": form["SAMLResponse"], "RelayState": form["RelayState"]}
 	jar := e.browser.Jar
@@ -176,7 +176,7 @@ func TestSAMLBindsTheAnswerToTheBrowser(t *testing.T) {
 }
 
 func TestSAMLRefusesTamperedAssertions(t *testing.T) {
-	e := newSAMLEnv(t, Config{})
+	e := newSAMLEnv(t, Config{AllowAnyAccount: true})
 	acs, form := e.toIDP(t, "alice@example.com", "/")
 	raw, err := base64Decode(form.Get("SAMLResponse"))
 	if err != nil {
@@ -203,7 +203,7 @@ func TestSAMLRefusesTamperedAssertions(t *testing.T) {
 }
 
 func TestSAMLMetadataAndKeyPair(t *testing.T) {
-	e := newSAMLEnv(t, Config{})
+	e := newSAMLEnv(t, Config{AllowAnyAccount: true})
 	res, err := http.Get(e.srv.URL + "/auth/saml/metadata")
 	if err != nil {
 		t.Fatal(err)
@@ -218,7 +218,7 @@ func TestSAMLMetadataAndKeyPair(t *testing.T) {
 		t.Fatalf("metadata: %s", b)
 	}
 	// The key pair is kept: a second instance on the same store shares it.
-	other := newSAMLEnv(t, Config{Blobs: e.blobs})
+	other := newSAMLEnv(t, Config{Blobs: e.blobs, AllowAnyAccount: true})
 	if !e.a.saml.sp.Certificate.Equal(other.a.saml.sp.Certificate) {
 		t.Fatal("the SAML certificate changed between instances")
 	}
@@ -253,7 +253,7 @@ func TestSAMLConfig(t *testing.T) {
 	if err := os.WriteFile(file, []byte(wrapped), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a, err := New(ctx, Config{BaseURL: "https://slides.example.com", SAMLMetadata: file, Blobs: newBlobs(t)})
+	a, err := New(ctx, Config{BaseURL: "https://slides.example.com", SAMLMetadata: file, Blobs: newBlobs(t), AllowAnyAccount: true})
 	if err != nil {
 		t.Fatal(err)
 	}

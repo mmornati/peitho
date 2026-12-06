@@ -32,6 +32,16 @@ func TestRoleOf(t *testing.T) {
 	if got := RoleOf(&User{Email: "bob@example.com"}, d); got != Commenter {
 		t.Errorf("member role should win over a lower link role: got %s", got)
 	}
+	// Link access never makes someone an editor, even on a deck stored with
+	// "editor" before 1.1.
+	d.LinkAccess = "editor"
+	if got := RoleOf(&User{Email: "zed@example.com"}, d); got != Commenter {
+		t.Errorf("link access editor: got %s, want commenter", got)
+	}
+	d.Members["ed@example.com"] = "editor"
+	if got := RoleOf(&User{Email: "ed@example.com"}, d); got != Editor {
+		t.Errorf("named editor: got %s", got)
+	}
 	legacy := &store.Deck{}
 	if got := RoleOf(&User{Email: "zed@example.com"}, legacy); got != Viewer {
 		t.Errorf("legacy deck: got %s", got)

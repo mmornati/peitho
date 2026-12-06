@@ -56,6 +56,11 @@ type Config struct {
 	AllowedEmails []string
 	// Admins can see and manage every deck.
 	Admins []string
+	// AllowAnyAccount lets any account of the identity provider sign in
+	// when AllowedDomains and AllowedEmails are empty. Without it, a server
+	// with no allowed list refuses to start: with a public provider such as
+	// Google or GitHub, anybody could sign in.
+	AllowAnyAccount bool
 	// Blobs keeps the session key and the token store; the deck store
 	// implements it, so instances sharing a database share sign-ins.
 	Blobs BlobStore
@@ -110,9 +115,11 @@ func New(ctx context.Context, cfg Config) (*Auth, error) {
 		return nil, errors.New("choose one sign-in: OIDC, SAML or GitHub")
 	case github && cfg.GitHubClientSecret == "":
 		return nil, errors.New("GitHub sign-in needs the client secret of the OAuth App")
-	case github && len(cfg.AllowedDomains) == 0 && len(cfg.AllowedEmails) == 0 && len(cfg.Admins) == 0:
+	case github && (cfg.AllowAnyAccount || len(cfg.AllowedDomains) == 0 && len(cfg.AllowedEmails) == 0 && len(cfg.Admins) == 0):
 		// Anyone has a GitHub account.
 		return nil, errors.New("GitHub sign-in needs --allowed-emails or --allowed-domains: otherwise anyone with a GitHub account could sign in")
+	case len(cfg.AllowedDomains) == 0 && len(cfg.AllowedEmails) == 0 && len(cfg.Admins) == 0 && !cfg.AllowAnyAccount:
+		return nil, errors.New("sign-in needs --allowed-domains or --allowed-emails, otherwise any account of the identity provider could sign in (with Google, any Gmail account); pass --allow-any-account if that is what you want, for an internal provider")
 	case cfg.SAMLMetadata == "" && !github && (cfg.Issuer == "" || cfg.ClientID == ""):
 		return nil, errors.New("OIDC needs an issuer and a client id")
 	case cfg.BaseURL == "":
@@ -141,8 +148,8 @@ func New(ctx context.Context, cfg Config) (*Auth, error) {
 	} else if err := a.discoverOIDC(ctx); err != nil {
 		return nil, err
 	}
-	if len(cfg.AllowedDomains) == 0 && len(cfg.AllowedEmails) == 0 {
-		a.log.Warn("no --allowed-domains or --allowed-emails: any account of the provider can sign in")
+	if cfg.AllowAnyAccount {
+		a.log.Warn("--allow-any-account: any account of the identity provider can sign in")
 	}
 	return a, nil
 }
@@ -225,6 +232,15 @@ func (a *Auth) userFromRequest(r *http.Request) *access.User {
 	return nil
 }
 
+// User returns the user known by this email, with the admin flag set, or
+// nil if the account may no longer use the server.
+func (a *Auth) User(email string) *access.User {
+	if !a.allowed(email) {
+		return nil
+	}
+	return a.user(email, "")
+}
+
 func (a *Auth) user(email, name string) *access.User {
 	email = access.NormalizeEmail(email)
 	u := &access.User{Email: email, Name: name}
@@ -236,16 +252,18 @@ func (a *Auth) user(email, name string) *access.User {
 	return u
 }
 
-// allowed tells whether a verified email may sign in.
 // Allowed tells whether an account may still use the server (it may have
 // been removed from the allowed domains or emails since it signed in).
 func (a *Auth) Allowed(email string) bool { return a.allowed(email) }
 
 func (a *Auth) allowed(email string) bool {
-	if len(a.cfg.AllowedDomains) == 0 && len(a.cfg.AllowedEmails) == 0 {
+	email = access.NormalizeEmail(email)
+	if email == "" {
+		return false
+	}
+	if a.cfg.AllowAnyAccount && len(a.cfg.AllowedDomains) == 0 && len(a.cfg.AllowedEmails) == 0 {
 		return true
 	}
-	email = access.NormalizeEmail(email)
 	for _, e := range a.cfg.AllowedEmails {
 		if access.NormalizeEmail(e) == email {
 			return true

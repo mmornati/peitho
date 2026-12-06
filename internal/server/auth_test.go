@@ -195,3 +195,64 @@ func TestRoles(t *testing.T) {
 		t.Fatalf("page: %d", code)
 	}
 }
+
+func TestSharingSafeguards(t *testing.T) {
+	e := newAuthServer(t)
+	alice, bob, carol := e.token(t, "alice@example.com", "Alice"), e.token(t, "bob@example.com", "Bob"), e.token(t, "carol@example.com", "Carol")
+	api := e.url + "/api/decks"
+	if code, body := publishAs(t, api, alice); code != http.StatusCreated {
+		t.Fatalf("publish: %d %s", code, body)
+	}
+	// Everyone signed in can be a commenter at most.
+	code, body := call(t, "PUT", api+"/1/sharing", alice, "application/json", strings.NewReader(`{"members":{},"linkAccess":"editor"}`))
+	if code != http.StatusBadRequest || !strings.Contains(body, "named people") {
+		t.Fatalf("link access editor: %d %s", code, body)
+	}
+	code, body = call(t, "PUT", api+"/1/sharing", alice, "application/json", strings.NewReader(`{"members":{"bob@example.com":"editor"},"linkAccess":"commenter","noChannels":true}`))
+	if code != http.StatusOK || !strings.Contains(body, `"noChannels": true`) {
+		t.Fatalf("share: %d %s", code, body)
+	}
+	// Leaving noChannels out keeps it.
+	if code, body = call(t, "PUT", api+"/1/sharing", alice, "application/json", strings.NewReader(`{"members":{"bob@example.com":"editor"},"linkAccess":"commenter"}`)); !strings.Contains(body, `"noChannels": true`) {
+		t.Fatalf("noChannels dropped: %d %s", code, body)
+	}
+	// Carol (commenter through the link) does not see who else is in.
+	if _, body = call(t, "GET", api+"/1/sharing", carol, "", nil); strings.Contains(body, "bob@example.com") || !strings.Contains(body, `"role": "commenter"`) {
+		t.Fatalf("commenter sees the members: %s", body)
+	}
+	if _, body = call(t, "GET", api+"/1/sharing", bob, "", nil); !strings.Contains(body, "bob@example.com") {
+		t.Fatalf("editor does not see the members: %s", body)
+	}
+	// An edit keeps the email of its author.
+	code, body = call(t, "POST", api+"/1/edits", carol, "application/json", strings.NewReader(`{"version":1,"slide":"intro","sid":"intro.h1","before":"a","after":"b"}`))
+	if code != http.StatusCreated || !strings.Contains(body, `"by": "carol@example.com"`) {
+		t.Fatalf("edit: %d %s", code, body)
+	}
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	e := newAuthServer(t)
+	alice := e.token(t, "alice@example.com", "Alice")
+	for _, u := range []string{e.url + "/api/decks", e.url + "/api/decks/1/versions"} {
+		if code, body := publishAs(t, u, alice); code != http.StatusCreated {
+			t.Fatalf("publish: %d %s", code, body)
+		}
+	}
+	for path, csp := range map[string]string{
+		"/d/1":                    "frame-ancestors 'self'",
+		"/api/decks":              "frame-ancestors 'self'",
+		"/d/1/diff/frame?side=to": "sandbox allow-scripts; frame-ancestors 'self'",
+	} {
+		req, _ := http.NewRequest("GET", e.url+path, nil)
+		req.Header.Set("Authorization", "Bearer "+alice)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		h := res.Header
+		if h.Get("Referrer-Policy") != "same-origin" || h.Get("X-Frame-Options") != "SAMEORIGIN" || h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Content-Security-Policy") != csp {
+			t.Errorf("%s: headers %v", path, h)
+		}
+	}
+}

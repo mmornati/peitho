@@ -312,7 +312,10 @@
 
   function roleSelect(value, withNone) {
     var s = el("select", { class: "prv-role" });
-    (withNone ? [["", "Only people added"]] : []).concat([["viewer", "Viewer"], ["commenter", "Commenter"], ["editor", "Editor"]]).forEach(function (o) {
+    // Everyone signed in can be at most a commenter: editors publish code
+    // that runs in every reader's browser, so that role is given by name.
+    var roles = [["viewer", "Viewer"], ["commenter", "Commenter"]].concat(withNone ? [] : [["editor", "Editor"]]);
+    (withNone ? [["", "Only people added"]] : []).concat(roles).forEach(function (o) {
       var opt = el("option", { value: o[0], text: withNone && o[0] ? "Everyone signed in: " + o[1].toLowerCase() : o[1] });
       if (o[0] === value) opt.selected = true;
       s.appendChild(opt);
@@ -326,7 +329,7 @@
     var status = el("div", { class: "prv-status", "data-prv": "share-status", text: message || "" });
     function save() {
       var link = linkSel.value;
-      api("PUT", "/sharing", { members: members, linkAccess: link }).then(function (out) {
+      api("PUT", "/sharing", { members: members, linkAccess: link, noChannels: !channels.checked }).then(function (out) {
         renderSharing(out, "Saved.");
       }).catch(function (e) { status.textContent = e.message; });
     }
@@ -351,6 +354,11 @@
       save();
     } }, ["Add"]);
     shareBox.appendChild(el("div", { class: "prv-member prv-add" }, [email, newRole, add]));
+    var channels = el("input", { type: "checkbox", "data-prv": "share-channels" });
+    channels.checked = !sh.noChannels;
+    channels.addEventListener("change", save);
+    shareBox.appendChild(el("label", { class: "prv-member prv-channels", title: "Turn off for confidential decks: emails to the people of the deck still go out" },
+      [channels, el("span", { text: "Post comments and versions to the team's chat channels" })]));
     shareBox.appendChild(status);
   }
 

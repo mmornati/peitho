@@ -13,6 +13,10 @@ import (
 	"github.com/mmornati/peitho/internal/store"
 )
 
+// MaxLinkAccess is the highest role that link access ("everyone signed
+// in") can give.
+const MaxLinkAccess = Commenter
+
 // Role is what a user may do on a deck.
 type Role int
 
@@ -88,7 +92,10 @@ func RoleOf(u *User, d *store.Deck) Role {
 	if r := ParseRole(d.Members[email]); r > best && r < Owner {
 		best = r
 	}
-	if r := ParseRole(d.LinkAccess); r > best && r < Owner {
+	// Link access is capped at commenter: an editor publishes HTML and
+	// JavaScript that runs in the browser of every reader, so that role
+	// goes to named people only.
+	if r := min(ParseRole(d.LinkAccess), MaxLinkAccess); r > best {
 		best = r
 	}
 	return best

@@ -37,7 +37,13 @@ peitho serve --addr 0.0.0.0:8790 --url https://slides.example.com --data /srv/pe
 | | `PEITHO_OIDC_CLIENT_SECRET` | OAuth client secret |
 | `--allowed-domains` | `PEITHO_ALLOWED_DOMAINS` | comma-separated email domains that may sign in (with one domain, Google only offers accounts of that domain) |
 | `--allowed-emails` | `PEITHO_ALLOWED_EMAILS` | extra addresses allowed whatever their domain (external reviewers) |
-| `--admins` | `PEITHO_ADMINS` | people who see and manage every deck |
+| `--admins` | `PEITHO_ADMINS` | people who manage every deck and the sessions of people, without reading decks (see [Administrators](#administrators)) |
+| `--admins-read-all` | `PEITHO_ADMINS_READ_ALL=1` | let admins read every deck, as before 1.1 |
+| `--session-ttl` | `PEITHO_SESSION_TTL` | how long a browser session lasts (default `12h`) |
+| `--cli-token-ttl` | `PEITHO_CLI_TOKEN_TTL` | how long a `peitho login` token lasts (default `720h`, 30 days) |
+| `--audit-log` | `PEITHO_AUDIT_LOG` | audit log: a file, or `-` for standard output; default: in the server log (see [Audit log](#audit-log)) |
+| `--trusted-proxies` | `PEITHO_TRUSTED_PROXIES` | addresses or CIDRs of your reverse proxies, whose `X-Forwarded-For` gives the client address |
+| `--no-rate-limit` | `PEITHO_NO_RATE_LIMIT=1` | turn the rate limits off |
 | | `PEITHO_SESSION_KEY` | key that signs session cookies (32 bytes or more): **required** on a non-loopback address, e.g. `openssl rand -base64 48` |
 | `--allow-any-account` | `PEITHO_ALLOW_ANY_ACCOUNT=1` | let any account of the provider sign in when `--allowed-domains` and `--allowed-emails` are empty |
 | `--insecure-stored-session-key` | `PEITHO_INSECURE_STORED_SESSION_KEY=1` | accept, on a non-loopback address, a session key generated and kept with the data |
@@ -45,6 +51,8 @@ peitho serve --addr 0.0.0.0:8790 --url https://slides.example.com --data /srv/pe
 Peitho refuses to start without `--allowed-domains`, `--allowed-emails` or `--admins`: with Google as the provider, any Gmail account could otherwise sign in. For an internal provider where every account is a colleague (Keycloak, an Okta or Entra tenant with an app assignment), pass `--allow-any-account`. With only `--admins`, only the admins can sign in.
 
 The session key signs the browser session cookies. Without `PEITHO_SESSION_KEY`, Peitho generates one and keeps it with the data (`<data>/auth/session.key` or the database); anyone who gets a backup or a database dump could then forge a session for any account, admins included. That is why a server listening on a non-loopback address refuses to start without it, unless you pass `--insecure-stored-session-key`. Changing the key signs everybody out.
+
+Peitho knows people by their email, so it ties each email to the account that first signed in with it (the `iss` and `sub` of the OpenID Connect token, the GitHub user id, or the SAML object id or persistent NameID). Another account showing up with the same address, from another tenant of a multi-tenant Entra ID app or an address that changed hands, is refused. If the account really changed (someone recreated in the directory), an admin runs `peitho admin unlink <email>` and the next sign-in binds the new account. With Entra ID, prefer a single-tenant app registration (`https://login.microsoftonline.com/<tenant>/v2.0` as issuer).
 
 Every secret variable (`PEITHO_SESSION_KEY`, `PEITHO_OIDC_CLIENT_SECRET`, `PEITHO_GITHUB_CLIENT_SECRET`, `PEITHO_SMTP_PASSWORD`, `PEITHO_WEBHOOKS`, `PEITHO_WEBHOOK_SECRET`, `PEITHO_DATABASE_URL`) can also be read from a file: set `<NAME>_FILE` to its path (Docker and Kubernetes secrets).
 
@@ -118,7 +126,7 @@ Everybody has a GitHub account, so `--allowed-emails` or `--allowed-domains` is 
 | editor | + publish new versions, mark edits applied or rejected |
 | owner | + change sharing. The person who published the deck first. |
 
-The owner shares a deck from the review panel (**Share**): add people by email with a role, and optionally give a role to *everyone signed in* (everyone your domains allow): viewer or commenter. The editor role goes to named people only, since an editor publishes HTML and JavaScript that runs in every reader's browser; a deck shared with everyone as editor before 1.1 now gives them the commenter role. The list of members is shown to the deck's editors and owner only. The **Share** panel also turns the deck's chat notifications off, for confidential decks (see [notifications](review.md#notifications)). Admins have every right on every deck. Decks published before sign-in was turned on have no owner: everyone signed in can view them and admins manage them.
+The owner shares a deck from the review panel (**Share**): add people by email with a role, and optionally give a role to *everyone signed in* (everyone your domains allow): viewer or commenter. The editor role goes to named people only, since an editor publishes HTML and JavaScript that runs in every reader's browser; a deck shared with everyone as editor before 1.1 now gives them the commenter role. The list of members is shown to the deck's editors and owner only. The **Share** panel also turns the deck's chat notifications off, for confidential decks (see [notifications](review.md#notifications)). Admins manage every deck without reading it (see below). Decks published before sign-in was turned on have no owner: everyone signed in can view them, and an admin gives them to someone with `peitho admin owner`.
 
 Comments, replies and versions carry the name of the signed-in person: the name typed in the widget is only used without sign-in.
 
@@ -129,6 +137,44 @@ What someone without the right role gets, in the browser, the API and MCP alike:
 - shared with a role that is too low (a viewer who comments, a commenter who publishes...): `403`, or an MCP tool error naming the role needed. Nothing is changed.
 
 Removing someone from `--allowed-domains` or `--allowed-emails` (or from the deck's sharing) takes effect on their next request: their browser session, CLI token and MCP tokens stop working, and a live review stream they had open ends within 20 seconds.
+
+### Sessions and people who leave
+
+Browser sessions are kept on the server: signing out ends the session for every copy of the cookie, and a session lasts 12 hours (`--session-ttl`). `peitho login` tokens last 30 days (`--cli-token-ttl`), MCP access tokens one hour and their refresh tokens 30 days. When someone leaves, or loses a laptop, an admin ends everything at once:
+
+```sh
+peitho admin sessions bob@example.com   # browser sessions, CLI and MCP tokens
+peitho admin revoke bob@example.com     # end them all now
+```
+
+Someone who leaves usually keeps an address of the allowed domain until the directory removes it: revoke their sessions, and give their decks to someone else.
+
+### Administrators
+
+Admins (`--admins`) run the server; they do not read the decks of others. They can:
+
+- list every deck with its title, owner and number of members (`peitho admin decks`), and see a deck's activity (`peitho activity <id>`);
+- give a deck to someone else, when its owner leaves or for decks published before sign-in (`peitho admin owner <id> <email>`). The previous and new owners get an email. An admin cannot give someone else's deck to themselves;
+- end the sessions and tokens of a person (`peitho admin revoke`) and unlink an account (`peitho admin unlink`);
+- open a deck in an emergency (legal hold, an owner who is gone): `peitho admin emergency <id> --reason "..."` gives them the owner role on that deck for one hour. The reason goes to the audit log and, by email, to the deck's owner.
+
+`--admins-read-all` gives admins the owner role on every deck, as before 1.1.
+
+### Audit log
+
+Peitho records, one JSON line per event: sign-ins (and refusals), sign-outs, CLI and MCP tokens issued and revoked, decks opened, downloaded (`/raw`, the source, `get_deck` from an agent) and published, sharing changes, and every admin action. Each line has the time, the person, how they came (`browser`, `cli` or `mcp`), their address, the deck and version, the outcome and details:
+
+```json
+{"time":"2026-12-06T09:12:03Z","action":"deck.view","outcome":"ok","actor":"bob@example.com","via":"browser","ip":"198.51.100.7","deck":12,"version":3}
+```
+
+By default the lines go to the server log; `--audit-log /var/log/peitho/audit.jsonl` writes them to a file (append only, mode 0600) and `--audit-log -` to standard output, for Splunk, Elastic, Sentinel or any log shipper. The owner of a deck and the admins also see its last 500 events with `peitho activity <id>` (`GET /api/decks/<id>/activity`).
+
+Behind a reverse proxy, set `--trusted-proxies` (e.g. `10.0.0.0/8`) so that the address is the client's, taken from `X-Forwarded-For`, and not the proxy's.
+
+### Rate limits
+
+Each address may make 60 sign-in and OAuth requests a minute and register 20 OAuth clients an hour (one more every 3 minutes); each person may make 300 changes a minute (comments, edits, publications, MCP calls). Beyond that the server answers `429` with `Retry-After`. Set `--trusted-proxies` behind a reverse proxy, otherwise everyone shares the proxy's address. `--no-rate-limit` turns the limits off.
 
 ### Deck scripts
 
@@ -141,7 +187,7 @@ peitho login --server https://slides.example.com
 peitho publish slides.md
 ```
 
-`peitho login` opens the browser, you approve, and the CLI receives a token on a loopback port (valid 90 days). Tokens are stored in `~/.config/peitho/credentials.json` (macOS: `~/Library/Application Support/peitho/`), one per server. In CI, set `PEITHO_TOKEN` instead. `peitho logout` revokes the token on the server and forgets it locally.
+`peitho login` opens the browser, you approve, and the CLI receives a token on a loopback port (valid 30 days, `--cli-token-ttl` on the server). Tokens are stored in `~/.config/peitho/credentials.json` (macOS: `~/Library/Application Support/peitho/`), one per server. In CI, set `PEITHO_TOKEN` instead. `peitho logout` revokes the token on the server and forgets it locally.
 
 ## 5. MCP clients
 
@@ -155,4 +201,4 @@ Under the hood, `/mcp` answers `401` with a link to its [protected resource meta
 
 ## Storage
 
-`<data>/auth/session.key` signs the cookies, `<data>/auth/saml-sp.pem` holds the SAML key pair when SAML is on, and `<data>/auth/tokens.json` keeps the registered OAuth clients and the SHA-256 of every token (never the tokens themselves). Delete a line of `tokens.json`, or the whole file, to revoke tokens. With PostgreSQL storage both live in the `peitho_blobs` table (keys `auth/session.key`, `auth/saml-sp.pem` and `auth/tokens.json`), so every instance shares them; delete the `auth/tokens.json` row to revoke every token.
+`<data>/auth/session.key` signs the cookies, `<data>/auth/saml-sp.pem` holds the SAML key pair when SAML is on, `<data>/auth/tokens.json` keeps the registered OAuth clients and the SHA-256 of every token and browser session (never the tokens themselves), `<data>/auth/identities.json` ties each email to its account at the provider, and `<data>/auth/activity/` keeps the last events of each deck. Delete a line of `tokens.json`, or the whole file, to revoke tokens. With PostgreSQL storage both live in the `peitho_blobs` table (keys `auth/session.key`, `auth/saml-sp.pem` and `auth/tokens.json`), so every instance shares them; delete the `auth/tokens.json` row to revoke every token.

@@ -25,6 +25,10 @@ The image is distroless and runs as a non-root user. Data (decks, versions, comm
 | `PEITHO_WEBHOOKS` | | webhook URLs for notifications, comma-separated (see [review.md](review.md#notifications)) |
 | `PEITHO_WEBHOOK_SECRET` | | signs JSON webhook payloads |
 | `PEITHO_WEBHOOK_CONTENT` | `minimal` with sign-in | `full` to send titles, authors and comment text to webhooks |
+| `PEITHO_AUDIT_LOG` | server log | audit log file, or `-` for standard output (see [auth.md](auth.md#audit-log)) |
+| `PEITHO_TRUSTED_PROXIES` | | your reverse proxy's addresses or CIDRs, so the audit log and rate limits see the client's address |
+| `PEITHO_SESSION_TTL`, `PEITHO_CLI_TOKEN_TTL` | `12h`, `720h` | how long browser sessions and `peitho login` tokens last |
+| `PEITHO_ADMINS_READ_ALL` | | `1` to let admins read every deck (as before 1.1) |
 | `PEITHO_DECK_NETWORK` | | `1` to let decks load fonts, images and scripts from other sites (blocked by default) |
 | `PEITHO_SESSION_KEY` | | signs session cookies, required with sign-in (see [auth.md](auth.md)); any secret can also come from a file with `<NAME>_FILE` |
 | `PEITHO_SMTP_URL`, `PEITHO_SMTP_PASSWORD` | | SMTP server for email notifications (see [review.md](review.md#emails)) |
@@ -63,11 +67,12 @@ PEITHO_GITHUB_CLIENT_SECRET=...            # mark it as a secret
 PEITHO_ALLOWED_EMAILS=you@example.com,reviewer@example.org
 PEITHO_ADMINS=you@example.com
 PEITHO_SESSION_KEY=...                     # openssl rand -base64 48, mark it as a secret
+PEITHO_TRUSTED_PROXIES=10.0.0.0/8,172.16.0.0/12   # Coolify's proxy, so logs show the client's address
 ```
 
 The callback URL of the GitHub OAuth App is `https://slides.example.com/auth/callback`. To keep data in PostgreSQL instead of the volume, add a PostgreSQL resource and set `PEITHO_DATABASE_URL`.
 
-Publishing from a repository's CI: create a token once with `peitho login --server https://slides.example.com` (it is in `~/.config/peitho/credentials.json`, valid 90 days), store it as the `PEITHO_TOKEN` secret, and run `peitho publish slides.md --server https://slides.example.com` in the workflow.
+Publishing from a repository's CI: create a token once with `peitho login --server https://slides.example.com` (it is in `~/.config/peitho/credentials.json`, valid 30 days, or what the server's `--cli-token-ttl` says), store it as the `PEITHO_TOKEN` secret, and run `peitho publish slides.md --server https://slides.example.com` in the workflow.
 
 ## Without Docker
 

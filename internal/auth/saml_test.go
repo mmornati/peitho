@@ -305,7 +305,8 @@ func TestSAMLIdentity(t *testing.T) {
 		{"no email", withAttrs("jdoe", attr("uid", "", "jdoe")), "", ""},
 		{"not an email", withAttrs("", attr("email", "", "not an <email>@x.y")), "", ""},
 	} {
-		email, name := samlIdentity(c.as)
+		id := samlIdentity(c.as)
+		email, name := id.Email, id.Name
 		if email != c.email || name != c.user {
 			t.Errorf("%s: got %q %q, want %q %q", c.name, email, name, c.email, c.user)
 		}

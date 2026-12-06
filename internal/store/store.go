@@ -57,6 +57,18 @@ type Deck struct {
 	// NoChannels keeps the events of the deck out of the webhooks (Slack,
 	// Google Chat): for confidential decks.
 	NoChannels bool `json:"noChannels,omitempty"`
+	// Emergency lists the temporary accesses that administrators opened on
+	// the deck to read it (they manage decks without seeing their content).
+	Emergency []Grant `json:"emergency,omitempty"`
+}
+
+// Grant is a temporary access of an administrator to a deck's content,
+// opened with a reason and logged.
+type Grant struct {
+	Email  string    `json:"email"`
+	Reason string    `json:"reason"`
+	At     time.Time `json:"at"`
+	Until  time.Time `json:"until"`
 }
 
 // Latest returns the latest version number.
@@ -239,6 +251,24 @@ func (s *Store) SetNoChannels(id int, off bool) (*Deck, error) {
 			return err
 		}
 		d.NoChannels = off
+		out = d
+		return t.putDeck(d)
+	})
+	return out, err
+}
+
+// UpdateDeck changes the metadata of a deck (owner, sharing, grants) in
+// one transaction.
+func (s *Store) UpdateDeck(id int, fn func(*Deck) error) (*Deck, error) {
+	var out *Deck
+	err := s.b.update(func(t tx) error {
+		d, err := t.deck(id)
+		if err != nil {
+			return err
+		}
+		if err := fn(d); err != nil {
+			return err
+		}
 		out = d
 		return t.putDeck(d)
 	})

@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/mmornati/peitho/internal/access"
+	"github.com/mmornati/peitho/internal/audit"
 )
 
 // The CLI signs in like a native app: `peitho login` listens on a loopback
@@ -50,12 +51,13 @@ func (a *Auth) cliApprove(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "sign in first", http.StatusUnauthorized)
 		return
 	}
-	raw, err := a.tokens.issue(Token{Kind: KindCLI, Email: u.Email, Name: u.Name, Client: "peitho CLI"}, CLITokenTTL)
+	raw, err := a.tokens.issue(Token{Kind: KindCLI, Email: u.Email, Name: u.Name, Client: "peitho CLI"}, a.cfg.CLITokenTTL)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	a.log.Info("cli token issued", "email", u.Email)
+	a.audit.Record(r.Context(), audit.Event{Action: audit.TokenIssued, Detail: "peitho CLI"})
 	q := url.Values{"token": {raw}, "state": {state}}
 	http.Redirect(w, r, fmt.Sprintf("http://127.0.0.1:%d/callback?%s", port, q.Encode()), http.StatusFound) //nolint:gosec // G710: always the loopback interface (RFC 8252)
 }

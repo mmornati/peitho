@@ -9,6 +9,7 @@ package access
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/mmornati/peitho/internal/store"
 )
@@ -54,6 +55,12 @@ type User struct {
 	Email string `json:"email"`
 	Name  string `json:"name"`
 	Admin bool   `json:"admin,omitempty"`
+	// AdminReadAll lets an admin read every deck (--admins-read-all).
+	// Otherwise admins manage decks without seeing their content, unless
+	// they open an emergency access, which is logged.
+	AdminReadAll bool `json:"-"`
+	// Via is how the request came: browser, cli or mcp (for the audit log).
+	Via string `json:"-"`
 }
 
 // Display is the name shown on comments and versions.
@@ -73,7 +80,7 @@ func NormalizeEmail(s string) string { return strings.ToLower(strings.TrimSpace(
 // RoleOf returns the role of u on d. A nil user means authentication is
 // disabled (local, single-user server): everything is allowed.
 func RoleOf(u *User, d *store.Deck) Role {
-	if u == nil || u.Admin {
+	if u == nil || u.Admin && (u.AdminReadAll || HasEmergency(u, d, time.Now())) {
 		return Owner
 	}
 	email := NormalizeEmail(u.Email)
@@ -99,6 +106,28 @@ func RoleOf(u *User, d *store.Deck) Role {
 		best = r
 	}
 	return best
+}
+
+// HasEmergency tells whether the admin u holds an emergency access to d
+// at time now.
+func HasEmergency(u *User, d *store.Deck, now time.Time) bool {
+	if u == nil || !u.Admin {
+		return false
+	}
+	email := NormalizeEmail(u.Email)
+	for _, g := range d.Emergency {
+		if NormalizeEmail(g.Email) == email && now.Before(g.Until) {
+			return true
+		}
+	}
+	return false
+}
+
+// CanManage tells whether u may manage d without reading it: move its
+// ownership, open an emergency access, see its activity. That is its owner
+// and the admins.
+func CanManage(u *User, d *store.Deck) bool {
+	return u == nil || u.Admin || RoleOf(u, d) == Owner
 }
 
 type ctxKey struct{}

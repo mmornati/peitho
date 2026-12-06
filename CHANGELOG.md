@@ -9,6 +9,8 @@ All notable changes to Peitho. The project follows [semantic versioning](https:/
 - **Sign in with GitHub** (`--github-client-id`, `PEITHO_GITHUB_CLIENT_SECRET`): an OAuth App, people known by their primary verified email, `--allowed-emails` or `--allowed-domains` required. GitHub Enterprise Server with `--github-url` and `--github-api-url`.
 - Deployment guide for Coolify, and publishing from CI with `PEITHO_TOKEN`.
 - Tests that call every route and every MCP tool as every role (none, viewer, commenter, editor, owner, admin, signed out).
+- **Audit log**: sign-ins, tokens, decks opened, downloaded and published, sharing changes and admin actions, one JSON line per event with the person, how they came (browser, CLI, MCP) and their address. `--audit-log FILE` (or `-` for standard output) for a SIEM; `peitho activity <deck>` shows a deck's last 500 events to its owner and the admins. `--trusted-proxies` takes the client address from `X-Forwarded-For` behind a reverse proxy.
+- **`peitho admin`**: list decks without their content, give a deck to someone else, list and revoke the sessions and tokens of a person, unlink an account, open a deck in an emergency.
 
 ### Security
 
@@ -27,6 +29,10 @@ Hardening for servers that hold sensitive decks (HR, leadership). Some defaults 
 - A signed-in account removed from `--allowed-domains` or `--allowed-emails` now loses access on its next request: browser sessions, CLI tokens and MCP access tokens were still accepted until they expired.
 - A live review stream ends (within 20 seconds) when the deck is unshared or the account is no longer allowed.
 - `peitho logout` revokes its token on the server; OAuth clients can revoke theirs at `/oauth/revoke` (RFC 7009, advertised in the server metadata).
+- **Admins no longer read every deck**: they manage decks (list, give to someone else, revoke sessions) without seeing their content. To read one, `peitho admin emergency <deck> --reason ...` opens it for one hour, logged and told to its owner by email. `--admins-read-all` (`PEITHO_ADMINS_READ_ALL=1`) restores the 1.0 behaviour. Decks published before sign-in: give them an owner with `peitho admin owner`.
+- **Browser sessions are kept on the server**: signing out, or `peitho admin revoke <email>`, ends them even if someone copied the cookie. Sessions last 12 hours (`--session-ttl`) and `peitho login` tokens 30 days (`--cli-token-ttl`; tokens issued before keep their expiry). Upgrading signs everybody out once.
+- **An email stays tied to its account**: the first sign-in binds the email to the account at the provider (`iss` and `sub`, the GitHub user id, the SAML object id or persistent NameID); another account using the same address, such as one from another tenant of a multi-tenant Entra ID app, is refused. `peitho admin unlink <email>` accepts a new account.
+- **Rate limits**: 60 sign-in and OAuth requests a minute and 20 OAuth client registrations an hour per address, 300 changes a minute per person; beyond that, `429` with `Retry-After`. `--no-rate-limit` turns them off.
 - **Deck scripts are isolated**: on the review server a deck runs in a sandboxed frame with an opaque origin, and the review widget in the page around it, talking through `postMessage`. A deck's JavaScript can no longer use the reader's session to call the API, read other decks or post comments in their name. The page uses a strict Content Security Policy with a nonce, and the frame blocks network requests: `--deck-network` (`PEITHO_DECK_NETWORK=1`) allows remote fonts, images and scripts. The deck frame has no `localStorage`; print from `/d/<id>/raw`.
 - A deck that does not exist and a deck you cannot see now give exactly the same `404` answer, on the API, the pages and MCP.
 

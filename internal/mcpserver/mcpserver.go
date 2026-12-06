@@ -18,6 +18,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/mmornati/peitho/internal/access"
+	"github.com/mmornati/peitho/internal/audit"
 	"github.com/mmornati/peitho/internal/diff"
 	"github.com/mmornati/peitho/internal/publish"
 	"github.com/mmornati/peitho/internal/review"
@@ -46,6 +47,8 @@ type Server struct {
 	// users maps the bearer token of a request to a user. nil means the
 	// server runs without authentication: every tool is allowed.
 	users func(*mcpauth.TokenInfo) *access.User
+	// Audit records the decks agents read and publish (nil: none).
+	Audit *audit.Log
 }
 
 // New creates the MCP server. baseURL is used to build links to decks.
@@ -287,14 +290,16 @@ func (s *Server) register() {
 		})
 
 	mcp.AddTool(s.mcp, &mcp.Tool{Name: "get_deck", Description: "Get a deck's metadata, its full Markdown source, the list of source files and its slides.", Annotations: ro},
-		func(_ context.Context, req *mcp.CallToolRequest, in getDeckInput) (*mcp.CallToolResult, getDeckOutput, error) {
-			if _, err := s.check(req, in.Deck, access.Viewer); err != nil {
+		func(ctx context.Context, req *mcp.CallToolRequest, in getDeckInput) (*mcp.CallToolResult, getDeckOutput, error) {
+			u, err := s.check(req, in.Deck, access.Viewer)
+			if err != nil {
 				return nil, getDeckOutput{}, err
 			}
 			d, files, parsed, n, err := s.svc.Source(in.Deck, in.Version)
 			if err != nil {
 				return nil, getDeckOutput{}, err
 			}
+			s.record(ctx, u, audit.Event{Action: audit.DeckSource, Deck: d.ID, Version: n, Detail: "get_deck"})
 			out := getDeckOutput{ID: d.ID, Title: d.Title, Theme: d.Theme, Version: n, Latest: d.Latest(), Entry: d.Entry,
 				Markdown: string(files[d.Entry]), Files: publish.Names(files), Versions: d.Versions, URL: s.deckURL(d.ID)}
 			for _, sl := range parsed.Slides {
@@ -304,14 +309,16 @@ func (s *Server) register() {
 		})
 
 	mcp.AddTool(s.mcp, &mcp.Tool{Name: "get_source_file", Description: "Get one file of a deck's source (an image, a second Markdown file...). Binary files are base64-encoded.", Annotations: ro},
-		func(_ context.Context, req *mcp.CallToolRequest, in sourceFileInput) (*mcp.CallToolResult, sourceFileOutput, error) {
-			if _, err := s.check(req, in.Deck, access.Viewer); err != nil {
-				return nil, sourceFileOutput{}, err
-			}
-			files, _, err := s.svc.Store.SourceFiles(in.Deck, in.Version)
+		func(ctx context.Context, req *mcp.CallToolRequest, in sourceFileInput) (*mcp.CallToolResult, sourceFileOutput, error) {
+			u, err := s.check(req, in.Deck, access.Viewer)
 			if err != nil {
 				return nil, sourceFileOutput{}, err
 			}
+			files, n, err := s.svc.Store.SourceFiles(in.Deck, in.Version)
+			if err != nil {
+				return nil, sourceFileOutput{}, err
+			}
+			s.record(ctx, u, audit.Event{Action: audit.DeckSource, Deck: in.Deck, Version: n, Detail: "get_source_file " + in.Path})
 			p, err := store.CleanPath(in.Path)
 			if err != nil {
 				return nil, sourceFileOutput{}, err
@@ -405,7 +412,7 @@ func (s *Server) register() {
 		})
 
 	mcp.AddTool(s.mcp, &mcp.Tool{Name: "publish_deck", Description: "Build and publish a new version of a deck (or a new deck) from its Markdown source. Files of the previous version are kept unless replaced. Fails on lint errors."},
-		func(_ context.Context, req *mcp.CallToolRequest, in publishInput) (*mcp.CallToolResult, publishOutput, error) {
+		func(ctx context.Context, req *mcp.CallToolRequest, in publishInput) (*mcp.CallToolResult, publishOutput, error) {
 			var u *access.User
 			var err error
 			if in.Deck != 0 {
@@ -417,6 +424,9 @@ func (s *Server) register() {
 				return nil, publishOutput{}, err
 			}
 			out, err := s.publish(in, u)
+			if err == nil {
+				s.record(ctx, u, audit.Event{Action: audit.DeckPublish, Deck: out.Deck, Version: out.Version})
+			}
 			return nil, out, err
 		})
 
@@ -476,6 +486,14 @@ func (s *Server) check(req *mcp.CallToolRequest, deckID int, minRole access.Role
 		return nil, fmt.Errorf("you are %s on deck %d; this needs %s (ask the deck owner to share it with you)", role, deckID, minRole)
 	}
 	return u, nil
+}
+
+// record writes an audit event for the caller of a tool.
+func (s *Server) record(ctx context.Context, u *access.User, e audit.Event) {
+	if u != nil {
+		e.Actor, e.Via = u.Email, "mcp"
+	}
+	s.Audit.Record(ctx, e)
 }
 
 func byEmail(u *access.User) string {

@@ -26,6 +26,9 @@ type Provider struct {
 	// RedirectURIs are the registered callback URLs of the client. Like a
 	// real provider, /authorize only redirects to one of them, exactly.
 	RedirectURIs []string
+	// Subjects overrides the subject ("sub") of an email (default
+	// "sub-<email>"): another account that uses the same address.
+	Subjects map[string]string
 
 	key   *rsa.PrivateKey
 	mu    sync.Mutex
@@ -41,6 +44,16 @@ func New(clientID, defaultUser string) (*Provider, error) {
 		return nil, err
 	}
 	return &Provider{ClientID: clientID, DefaultUser: defaultUser, key: key, codes: map[string]grant{}}, nil
+}
+
+// SetSubject makes another account sign in with this email.
+func (p *Provider) SetSubject(email, sub string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.Subjects == nil {
+		p.Subjects = map[string]string{}
+	}
+	p.Subjects[email] = sub
 }
 
 // Handler serves discovery, keys, authorization and token endpoints.
@@ -124,8 +137,14 @@ func (p *Provider) idToken(g grant) (string, error) {
 	}
 	now := time.Now()
 	name, _, _ := strings.Cut(g.email, "@")
+	p.mu.Lock()
+	sub := p.Subjects[g.email]
+	p.mu.Unlock()
+	if sub == "" {
+		sub = "sub-" + g.email
+	}
 	claims := map[string]any{
-		"iss": p.Issuer, "sub": "sub-" + g.email, "aud": p.ClientID, "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(),
+		"iss": p.Issuer, "sub": sub, "aud": p.ClientID, "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(),
 		"nonce": g.nonce, "email": g.email, "email_verified": true, "name": strings.ToUpper(name[:1]) + name[1:],
 	}
 	return jwt.Signed(sig).Claims(claims).Serialize()

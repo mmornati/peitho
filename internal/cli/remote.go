@@ -11,6 +11,7 @@ import (
 	"mime/multipart"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/signal"
@@ -23,6 +24,7 @@ import (
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
 
 	"github.com/mmornati/peitho/internal/access"
+	"github.com/mmornati/peitho/internal/audit"
 	"github.com/mmornati/peitho/internal/auth"
 	"github.com/mmornati/peitho/internal/mcpserver"
 	"github.com/mmornati/peitho/internal/notify"
@@ -86,7 +88,13 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 	samlKey := fs.String("saml-key", env("PEITHO_SAML_KEY"), "PEM private key matching --saml-cert")
 	domains := fs.String("allowed-domains", env("PEITHO_ALLOWED_DOMAINS"), "comma-separated email domains allowed to sign in")
 	emails := fs.String("allowed-emails", env("PEITHO_ALLOWED_EMAILS"), "comma-separated emails allowed to sign in, whatever their domain")
-	admins := fs.String("admins", env("PEITHO_ADMINS"), "comma-separated emails of administrators (see and manage every deck)")
+	admins := fs.String("admins", env("PEITHO_ADMINS"), "comma-separated emails of administrators: they manage every deck and the sessions of people, without reading decks unless they open an emergency access")
+	adminsReadAll := fs.Bool("admins-read-all", os.Getenv("PEITHO_ADMINS_READ_ALL") == "1", "let administrators read every deck without an emergency access (as before 1.1)")
+	sessionTTL := fs.Duration("session-ttl", durationEnv("PEITHO_SESSION_TTL", auth.DefaultSessionTTL), "how long a browser session lasts")
+	cliTTL := fs.Duration("cli-token-ttl", durationEnv("PEITHO_CLI_TOKEN_TTL", auth.DefaultCLITokenTTL), "how long a token of peitho login lasts")
+	auditLog := fs.String("audit-log", env("PEITHO_AUDIT_LOG"), "audit log, one JSON line per event: a file, or - for standard output (default: in the server log)")
+	trustedProxies := fs.String("trusted-proxies", env("PEITHO_TRUSTED_PROXIES"), "comma-separated addresses or CIDRs of reverse proxies whose X-Forwarded-For names the client (audit log, rate limits)")
+	noRateLimit := fs.Bool("no-rate-limit", os.Getenv("PEITHO_NO_RATE_LIMIT") == "1", "turn the rate limits off (sign-in, OAuth, changes)")
 	webhooks := fs.String("webhooks", "", "comma-separated webhook URLs (Slack, Google Chat or JSON) told about comments, replies and versions (prefer $PEITHO_WEBHOOKS)")
 	smtpURL := fs.String("smtp", "", "SMTP server for email notifications: smtp://user@host:587 or smtps://user@host:465 (prefer $PEITHO_SMTP_URL; password in $PEITHO_SMTP_PASSWORD)")
 	emailFrom := fs.String("email-from", env("PEITHO_EMAIL_FROM"), "sender of email notifications (\"Peitho <peitho@example.com>\")")
@@ -160,7 +168,31 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 		return usageError("--webhook-content must be full or minimal")
 	}
 
+	proxies, err := parsePrefixes(*trustedProxies)
+	if err != nil {
+		_ = ln.Close()
+		return usageError("--trusted-proxies: " + err.Error())
+	}
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
+	auditOpts := audit.Options{Log: logger}
+	switch *auditLog {
+	case "":
+	case "-":
+		auditOpts.Out = stdout
+	default:
+		f, err := os.OpenFile(*auditLog, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			_ = ln.Close()
+			return fmt.Errorf("audit log: %w", err)
+		}
+		defer func() { _ = f.Close() }()
+		auditOpts.Out = f
+	}
+	var auditLogger *audit.Log
+	if sso {
+		auditOpts.Blobs = st
+		auditLogger = audit.New(auditOpts)
+	}
 	svc := &review.Service{Store: st}
 	hooks := *webhooks
 	if hooks == "" {
@@ -223,6 +255,7 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 			BaseURL: base, Issuer: *issuer, ClientID: *clientID, ClientSecret: secret,
 			SAMLMetadata: *samlMeta, SAMLEntityID: *samlEntity, SAMLCert: *samlCert, SAMLKey: *samlKey,
 			AllowedDomains: splitList(*domains), AllowedEmails: splitList(*emails), Admins: splitList(*admins), AllowAnyAccount: *anyAccount,
+			AdminsReadAll: *adminsReadAll, SessionTTL: *sessionTTL, CLITokenTTL: *cliTTL, Audit: auditLogger,
 			Blobs: st, SessionKey: []byte(secrets["PEITHO_SESSION_KEY"]), Log: logger,
 		})
 		if err != nil {
@@ -237,8 +270,12 @@ func cmdServe(args []string, stdout, stderr io.Writer) error {
 		svc.Users = a.User
 	}
 	mcpSrv := mcpserver.New(svc, base, render.Version, users)
+	mcpSrv.Audit = auditLogger
 	srv := server.New(svc, logger, mcpSrv.Handler(exposed), a)
 	srv.DeckNetwork = *deckNetwork
+	srv.Audit = auditLogger
+	srv.TrustedProxies = proxies
+	srv.NoRateLimit = *noRateLimit
 	// Request bodies get their own deadline in the server (live streams
 	// stay open), hence no ReadTimeout here.
 	httpSrv := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
@@ -297,6 +334,23 @@ type publishResponse struct {
 }
 
 func env(name string) string { return os.Getenv(name) }
+
+// parsePrefixes reads a list of addresses and CIDRs.
+func parsePrefixes(list string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, v := range splitList(list) {
+		if p, err := netip.ParsePrefix(v); err == nil {
+			out = append(out, p.Masked())
+			continue
+		}
+		a, err := netip.ParseAddr(v)
+		if err != nil {
+			return nil, fmt.Errorf("%q is not an address or a CIDR", v)
+		}
+		out = append(out, netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen()))
+	}
+	return out, nil
+}
 
 // readSecrets reads each secret from its variable, or from the file named by
 // <variable>_FILE (Docker and Kubernetes secrets), without its final newline.

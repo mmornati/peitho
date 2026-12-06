@@ -23,6 +23,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/mmornati/peitho/internal/access"
+	"github.com/mmornati/peitho/internal/audit"
 )
 
 // Config configures sign-in.
@@ -54,8 +55,17 @@ type Config struct {
 	AllowedDomains []string
 	// AllowedEmails lets these addresses in, whatever their domain.
 	AllowedEmails []string
-	// Admins can see and manage every deck.
+	// Admins manage every deck (ownership, emergency access, sessions of
+	// people) without reading their content, unless AdminsReadAll.
 	Admins []string
+	// AdminsReadAll gives admins the owner role on every deck, as before 1.1.
+	AdminsReadAll bool
+	// SessionTTL is how long a browser session lasts (default 12 hours).
+	SessionTTL time.Duration
+	// CLITokenTTL is how long a token of peitho login lasts (default 30 days).
+	CLITokenTTL time.Duration
+	// Audit records sign-ins, tokens and administrator actions (nil: none).
+	Audit *audit.Log
 	// AllowAnyAccount lets any account of the identity provider sign in
 	// when AllowedDomains and AllowedEmails are empty. Without it, a server
 	// with no allowed list refuses to start: with a public provider such as
@@ -73,10 +83,11 @@ type Config struct {
 
 // Token lifetimes.
 const (
-	CLITokenTTL     = 90 * 24 * time.Hour
-	AccessTokenTTL  = time.Hour
-	RefreshTokenTTL = 30 * 24 * time.Hour
-	codeTTL         = 5 * time.Minute
+	DefaultSessionTTL  = 12 * time.Hour
+	DefaultCLITokenTTL = 30 * 24 * time.Hour
+	AccessTokenTTL     = time.Hour
+	RefreshTokenTTL    = 30 * 24 * time.Hour
+	codeTTL            = 5 * time.Minute
 )
 
 // Auth is the sign-in service.
@@ -91,6 +102,7 @@ type Auth struct {
 	github   *githubSP
 	tokens   *tokenStore
 	log      *slog.Logger
+	audit    *audit.Log
 
 	mu    sync.Mutex
 	codes map[string]*authCode
@@ -130,6 +142,12 @@ func New(ctx context.Context, cfg Config) (*Auth, error) {
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
 	}
+	if cfg.SessionTTL <= 0 {
+		cfg.SessionTTL = DefaultSessionTTL
+	}
+	if cfg.CLITokenTTL <= 0 {
+		cfg.CLITokenTTL = DefaultCLITokenTTL
+	}
 	key, err := loadOrCreateKey(cfg.Blobs, cfg.SessionKey)
 	if err != nil {
 		return nil, err
@@ -137,7 +155,7 @@ func New(ctx context.Context, cfg Config) (*Auth, error) {
 	base := strings.TrimRight(cfg.BaseURL, "/")
 	a := &Auth{
 		cfg: cfg, base: base, secure: strings.HasPrefix(base, "https://"), sign: signer{key},
-		tokens: newTokenStore(cfg.Blobs), log: cfg.Log, codes: map[string]*authCode{},
+		tokens: newTokenStore(cfg.Blobs), log: cfg.Log, audit: cfg.Audit, codes: map[string]*authCode{},
 	}
 	if cfg.SAMLMetadata != "" {
 		if a.saml, err = newSAML(ctx, a); err != nil {
@@ -212,6 +230,10 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 	})
 }
 
+// UserFromRequest returns the user that the session cookie or the bearer
+// token of r stands for, if it is still valid.
+func (a *Auth) UserFromRequest(r *http.Request) *access.User { return a.userFromRequest(r) }
+
 func (a *Auth) userFromRequest(r *http.Request) *access.User {
 	if h := r.Header.Get("Authorization"); h != "" {
 		raw, ok := strings.CutPrefix(h, "Bearer ")
@@ -222,12 +244,19 @@ func (a *Auth) userFromRequest(r *http.Request) *access.User {
 		if err != nil || !a.allowed(t.Email) {
 			return nil
 		}
-		return a.user(t.Email, t.Name)
+		u := a.user(t.Email, t.Name)
+		u.Via = "cli"
+		if t.Kind == KindAccess {
+			u.Via = "mcp"
+		}
+		return u
 	}
 	// Sessions and tokens outlive a change of --allowed-domains or
 	// --allowed-emails: the account is checked again on every request.
 	if s := a.readSession(r); s != nil && a.allowed(s.Email) {
-		return a.user(s.Email, s.Name)
+		u := a.user(s.Email, s.Name)
+		u.Via = "browser"
+		return u
 	}
 	return nil
 }
@@ -247,6 +276,7 @@ func (a *Auth) user(email, name string) *access.User {
 	for _, adm := range a.cfg.Admins {
 		if access.NormalizeEmail(adm) == email {
 			u.Admin = true
+			u.AdminReadAll = a.cfg.AdminsReadAll
 		}
 	}
 	return u
@@ -350,13 +380,13 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.github != nil {
-		email, name, err := a.github.identity(ctx, tok)
+		id, err := a.github.identity(ctx, tok)
 		if err != nil {
 			a.log.Warn("github sign-in failed", "err", err)
 			a.page(w, http.StatusForbidden, "Sign-in failed", err.Error(), "/auth/login")
 			return
 		}
-		a.signIn(w, r, email, name, p.Next)
+		a.signIn(w, r, id, p.Next)
 		return
 	}
 	rawID, _ := tok.Extra("id_token").(string)
@@ -376,31 +406,56 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if claims.Verified != nil && !*claims.Verified {
+		a.audit.Record(r.Context(), audit.Event{Action: audit.SignIn, Outcome: audit.OutcomeDenied, Target: claims.Email, Detail: "email not verified"})
 		a.page(w, http.StatusForbidden, "Sign-in refused", "This email address is not verified.", "")
 		return
 	}
-	a.signIn(w, r, claims.Email, claims.Name, p.Next)
+	a.signIn(w, r, identity{Email: claims.Email, Name: claims.Name, Issuer: idt.Issuer, Subject: idt.Subject}, p.Next)
 }
 
-// signIn opens a browser session for an email the provider vouched for,
+// signIn opens a browser session for an account the provider vouched for,
 // if this server lets it in, and goes on to next.
-func (a *Auth) signIn(w http.ResponseWriter, r *http.Request, email, name, next string) {
+func (a *Auth) signIn(w http.ResponseWriter, r *http.Request, id identity, next string) {
+	email := access.NormalizeEmail(id.Email)
+	deny := func(why, msg string) {
+		a.audit.Record(r.Context(), audit.Event{Action: audit.SignIn, Outcome: audit.OutcomeDenied, Target: email, Detail: why})
+		a.page(w, http.StatusForbidden, "Sign-in refused", msg, "")
+	}
 	if !a.allowed(email) {
-		a.page(w, http.StatusForbidden, "Sign-in refused", email+" is not allowed on this server. Ask its administrator.", "")
+		deny("not allowed", email+" is not allowed on this server. Ask its administrator.")
 		return
 	}
-	email = access.NormalizeEmail(email)
-	v, err := a.sign.encode(session{Email: email, Name: name, Expires: time.Now().Add(sessionTTL).Unix()})
+	if err := a.bindIdentity(email, id); err != nil {
+		a.log.Warn("sign-in refused: email bound to another account", "email", email, "issuer", id.Issuer)
+		deny("email bound to another account", email+" is already linked to another account of the identity provider. If the account really changed, ask the administrator of this server to unlink it (peitho admin unlink).")
+		return
+	}
+	raw, err := a.tokens.issue(Token{Kind: KindSession, Email: email, Name: id.Name, Client: "browser"}, a.cfg.SessionTTL)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	a.setCookie(w, sessionCookie, v, sessionTTL)
+	v, err := a.sign.encode(session{ID: raw, Email: email, Name: id.Name, Expires: time.Now().Add(a.cfg.SessionTTL).Unix()})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	a.setCookie(w, sessionCookie, v, a.cfg.SessionTTL)
 	a.log.Info("signed in", "email", email)
+	a.audit.Record(r.Context(), audit.Event{Action: audit.SignIn, Actor: email, Via: "browser"})
 	http.Redirect(w, r, safeNext(next), http.StatusFound) //nolint:gosec // G710: a local path from a signed cookie, checked by safeNext
 }
 
+// logout ends the browser session on the server too, so that a copy of the
+// cookie is no longer accepted.
 func (a *Auth) logout(w http.ResponseWriter, r *http.Request) {
+	if s := a.readSession(r); s != nil {
+		h := hashToken(s.ID)
+		if err := a.tokens.revoke(func(t Token) bool { return t.Hash == h }); err != nil {
+			a.log.Warn("session not revoked", "err", err)
+		}
+		a.audit.Record(r.Context(), audit.Event{Action: audit.SignOut, Actor: s.Email, Via: "browser"})
+	}
 	a.clearCookie(w, sessionCookie)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
@@ -441,6 +496,6 @@ func (a *Auth) page(w http.ResponseWriter, status int, title, msg, link string) 
 
 // IssueCLIToken creates a CLI token for a user (tests and administration).
 func (a *Auth) IssueCLIToken(email, name string) (string, error) {
-	raw, err := a.tokens.issue(Token{Kind: KindCLI, Email: access.NormalizeEmail(email), Name: name, Client: "peitho CLI"}, CLITokenTTL)
+	raw, err := a.tokens.issue(Token{Kind: KindCLI, Email: access.NormalizeEmail(email), Name: name, Client: "peitho CLI"}, a.cfg.CLITokenTTL)
 	return raw, err
 }

@@ -63,14 +63,16 @@
     // it, and the messages carry nothing secret (review state and marks).
     if (frame.contentWindow) frame.contentWindow.postMessage(msg, "*");
   }
-  // Pass the slide from the address to the frame, re-encoded so that the
-  // hash can only ever be a slide reference ("#/<number or id>").
-  function frameHash() {
-    var h = location.hash.replace(/^#\/?/, "");
-    try { h = decodeURIComponent(h); } catch (e) { h = ""; }
-    return h ? "#/" + encodeURIComponent(h) : "";
+  // The slide asked for in the address ("#/3" or "#/<slide id>") is sent to
+  // the frame once it is ready, as one of the slide ids it announced: the
+  // frame URL never carries anything from the address.
+  var startSlide = location.hash.replace(/^#\/?/, "");
+  try { startSlide = decodeURIComponent(startSlide); } catch (e) { startSlide = ""; }
+  function startTarget() {
+    if (/^\d+$/.test(startSlide)) return state.slides[parseInt(startSlide, 10) - 1] || "";
+    return state.slides.indexOf(startSlide) >= 0 ? startSlide : "";
   }
-  frame.src = cfg.frame + frameHash();
+  frame.src = cfg.frame;
   frame.addEventListener("load", function () { frame.focus(); });
 
   // ---- toolbar
@@ -186,7 +188,10 @@
       case "ready":
         state.ready = true;
         state.slides = Array.isArray(m.slides) ? m.slides.slice(0, 2000).map(function (x) { return str(x, 200); }) : [];
-        slideChanged(m);
+        var target = startTarget();
+        startSlide = "";
+        if (target && target !== str(m.slide, 200)) post({ type: "go", slide: target, sid: "" });
+        else slideChanged(m);
         post({ type: "review", on: state.on, canComment: canComment });
         renderMarks();
         break;

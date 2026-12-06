@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
@@ -31,8 +32,13 @@ func (s *Store) SetMasterKey(key []byte) error {
 	if len(key) < 32 {
 		return errors.New("the master key must be at least 32 bytes")
 	}
-	k := sha256.Sum256(key)
-	block, err := aes.NewCipher(k[:])
+	// The master key is a random secret, not a password: HKDF turns it
+	// into the AES-256 key that seals the deck keys.
+	k, err := hkdf.Key(sha256.New, key, nil, "peitho master key v1", 32)
+	if err != nil {
+		return err
+	}
+	block, err := aes.NewCipher(k)
 	if err != nil {
 		return err
 	}

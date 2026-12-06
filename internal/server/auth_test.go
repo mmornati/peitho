@@ -240,6 +240,7 @@ func TestSecurityHeaders(t *testing.T) {
 	}
 	for path, csp := range map[string]string{
 		"/d/1":                    "frame-ancestors 'self'",
+		"/d/1/frame?v=1":          "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; frame-ancestors 'self'",
 		"/api/decks":              "frame-ancestors 'self'",
 		"/d/1/diff/frame?side=to": "sandbox allow-scripts; frame-ancestors 'self'",
 	} {
@@ -251,7 +252,7 @@ func TestSecurityHeaders(t *testing.T) {
 		}
 		_ = res.Body.Close()
 		h := res.Header
-		if h.Get("Referrer-Policy") != "same-origin" || h.Get("X-Frame-Options") != "SAMEORIGIN" || h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Content-Security-Policy") != csp {
+		if h.Get("Referrer-Policy") != "same-origin" || h.Get("X-Frame-Options") != "SAMEORIGIN" || h.Get("X-Content-Type-Options") != "nosniff" || !strings.Contains(h.Get("Content-Security-Policy"), csp) {
 			t.Errorf("%s: headers %v", path, h)
 		}
 	}

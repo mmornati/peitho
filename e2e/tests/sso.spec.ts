@@ -19,7 +19,7 @@ test('a deck needs sign-in and brings you back to it', async ({ page }) => {
   await page.goto(`${ssoServer}/d/${deck}`);
   // The fake provider signs in its default user (alice) without asking.
   await expect(page).toHaveURL(new RegExp(`:8797/d/${deck}(#.*)?$`));
-  await expect(page.locator('body')).toHaveAttribute('data-pt-ready', 'true');
+  await expect(page.frameLocator('#prv-deck').locator('body')).toHaveAttribute('data-pt-ready', 'true');
 });
 
 test('the owner sees who is signed in and shares the deck', async ({ page }) => {
@@ -48,11 +48,11 @@ test('the owner sees who is signed in and shares the deck', async ({ page }) => 
 
 test('a commenter comments under their own name', async ({ page }) => {
   await signIn(page, 'bob@example.com', `/d/${deck}#/2`);
-  await expect(page.locator('body')).toHaveAttribute('data-pt-ready', 'true');
+  await expect(page.frameLocator('#prv-deck').locator('body')).toHaveAttribute('data-pt-ready', 'true');
   await page.keyboard.press('c');
   await expect(page.locator('[data-prv="who"] .prv-tag')).toHaveText('commenter');
   await expect(page.locator('[data-prv="share"]')).toHaveCount(0);
-  await page.locator('.pt-slide.is-active [data-sid]').first().click();
+  await page.frameLocator('#prv-deck').locator('.pt-slide.is-active [data-sid]').first().click();
   await page.locator('.prv-pop textarea').fill('Bob was here');
   await page.locator('[data-prv="submit-comment"]').click();
   const card = page.locator('.prv-thread', { hasText: 'Bob was here' });
@@ -95,7 +95,7 @@ test('everyone signed in can view once link access is on', async ({ page, browse
 
   const carol = await browser.newPage();
   await signIn(carol, 'carol@example.com', `/d/${deck}#/2`);
-  await expect(carol.locator('body')).toHaveAttribute('data-pt-ready', 'true');
+  await expect(carol.frameLocator('#prv-deck').locator('body')).toHaveAttribute('data-pt-ready', 'true');
   await carol.keyboard.press('c');
   await expect(carol.locator('[data-prv="who"] .prv-tag')).toHaveText('viewer');
   // Viewers read the threads but cannot answer them.

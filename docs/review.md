@@ -12,7 +12,7 @@ peitho serve --addr 0.0.0.0:8790 --url http://my-host:8790 --data /srv/peitho
 | URL | What |
 |---|---|
 | `/` | list of decks with open comments and pending edits |
-| `/d/<id>` | latest version with the review widget |
+| `/d/<id>` | latest version with the review widget (the deck itself runs in a sandboxed frame, `/d/<id>/frame`) |
 | `/d/<id>/v/<n>` | an older version |
 | `/d/<id>/raw` | the plain single-file HTML, without the widget |
 | `/mcp` | MCP server (Streamable HTTP) |
@@ -32,6 +32,8 @@ Open `/d/<id>` and press **Review** (or **C**). Then click any element of the sl
 
 - **Comment**: a thread anchored to the element's stable id (`intro.p2`...). Others can reply and resolve it.
 - **Edit text**: change the text directly on the slide and save. The change is recorded as a pending edit (before/after) for the author or the agent to apply to the source.
+
+The deck runs in a sandboxed frame with an origin of its own: its scripts cannot read your session, call the Peitho API or reach the review panel, and by default they cannot load anything from the network either (see [auth.md](auth.md#deck-scripts)). Decks that load fonts, images or scripts from other sites need `--deck-network` (`PEITHO_DECK_NETWORK=1`). The frame has no `localStorage`; to print a deck, open `/d/<id>/raw`.
 
 The panel shows this slide's threads, or every open thread with **Showing: all slides**. Elements with open comments carry a counter. Replies from agents are tagged **agent** and appear without reloading.
 

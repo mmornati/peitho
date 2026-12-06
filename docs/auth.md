@@ -130,7 +130,9 @@ What someone without the right role gets, in the browser, the API and MCP alike:
 
 Removing someone from `--allowed-domains` or `--allowed-emails` (or from the deck's sharing) takes effect on their next request: their browser session, CLI token and MCP tokens stop working, and a live review stream they had open ends within 20 seconds.
 
-A deck runs its own JavaScript in reviewers' browsers, with their rights on the server: give the editor role only to people you trust. Every page is served with `Referrer-Policy: same-origin` and may only be framed by Peitho itself.
+### Deck scripts
+
+A deck runs its own JavaScript in reviewers' browsers. Since 1.1 it runs in a sandboxed frame (`sandbox` without `allow-same-origin`), so it has an opaque origin: the browser does not send it the session cookie, does not let it read answers from Peitho, and Peitho refuses its writes. It talks to the review widget only through a small set of `postMessage` messages (selected element, slide changes, edited text), which the widget checks. Its Content Security Policy also blocks every network request, so a deck cannot send what it shows to another site; `--deck-network` (`PEITHO_DECK_NETWORK=1`) lifts that for decks that need remote fonts, images or scripts. The page around the frame only runs Peitho's own scripts (CSP with a nonce). A deck can still show misleading content to its readers, so the editor role stays for people you trust. Every page is served with `Referrer-Policy: same-origin` and may only be framed by Peitho itself.
 
 ## 4. CLI
 

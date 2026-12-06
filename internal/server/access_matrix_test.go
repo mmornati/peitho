@@ -65,6 +65,7 @@ func TestAccessMatrix(t *testing.T) {
 		{"GET", "/d/1", viewer, true, nil},
 		{"GET", "/d/1/v/1", viewer, true, nil},
 		{"GET", "/d/1/raw", viewer, true, nil},
+		{"GET", "/d/1/frame?v=1", viewer, true, nil},
 		{"GET", "/d/1/diff", viewer, true, nil},
 		{"GET", "/d/1/diff/frame?side=to", viewer, true, nil},
 		{"GET", "/api/decks/1", viewer, false, nil},
